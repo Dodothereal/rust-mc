@@ -1,0 +1,41 @@
+name: Windows Playtest 17 smoke check
+on:
+  push:
+    branches: ['qa/playtest-17-windows']
+    paths: ['.github/workflows/playtest-17-windows.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the previously verified ZIP on Windows x64
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $items = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=30"
+          if ($LASTEXITCODE -ne 0) { throw 'Read-only token could not list releases.' }
+          $release = @($items | ConvertFrom-Json | Where-Object { $_.draft -and $_.name -eq 'Rust MC Playtest 17' -and $_.assets.Count -eq 2 })
+          if ($release.Count -ne 1) { throw 'Exact unpublished release draft is not readable with contents:read; no payload was run.' }
+          $pins = @{
+            'Rust-MC-v0.1.0-playtest.17-Windows-x64.zip' = '9bec2cd298cbf96323afb846910d82518581e5d7239e5cc7c902ecc9f5dddd19'
+            'P17-Native-Acceptance-Reference.zip' = 'b48af784294397d2ea9546cf65e468f2fc0519663beb6d792230a067ca952fa6'
+          }
+          foreach ($n in $pins.Keys) {
+            $asset = @($release[0].assets | Where-Object { $_.name -eq $n -and $_.digest -eq ('sha256:' + $pins[$n]) })
+            if ($asset.Count -ne 1) { throw 'Expected release asset or digest missing.' }
+            Invoke-WebRequest -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream' } -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset[0].id)" -OutFile $n
+            if ((Get-FileHash -Algorithm SHA256 $n).Hash.ToLowerInvariant() -ne $pins[$n]) { throw 'Downloaded bytes did not match the reviewed ZIP.' }
+          }
+          Remove-Item Env:GH_TOKEN
+          python tools/windows-native.py windows --windows 'Rust-MC-v0.1.0-playtest.17-Windows-x64.zip' --windows-sha256 $pins['Rust-MC-v0.1.0-playtest.17-Windows-x64.zip'] --reference 'P17-Native-Acceptance-Reference.zip' --reference-sha256 $pins['P17-Native-Acceptance-Reference.zip'] --report native-report.json > smoke-output.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Windows smoke harness failed; no pass claimed.' }
+          $n = Get-Content native-report.json -Raw | ConvertFrom-Json
+          if (-not ($n.windows_executed -and $n.exact_saves)) { throw 'Report does not prove execution and save parity.' }
+          Write-Host 'PASS: exact ZIP; Windows x64 CLI, synthetic save and offline PCM checks. No GPU or interactive gameplay tested.'
