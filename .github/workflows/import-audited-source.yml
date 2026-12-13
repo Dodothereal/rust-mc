@@ -1,0 +1,28 @@
+name: Import audited source snapshot
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-audited-source.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and commit the original files
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=Rust-MC-v0.1.0-playtest.16-source.zip
+          echo "1fada96d4195157c5f9fed35c776848153c259a7f899064eb00b146539450507  $archive" | sha256sum --check
+          work=$(mktemp -d)
+          unzip -q "$archive" -d "$work"
+          test "$(find "$work/cairncurrent" -type f | wc -l)" -eq 175
+          git rm -- "$archive" SOURCE-SHA256SUMS.txt .github/workflows/import-audited-source.yml
+          cp -a "$work/cairncurrent/." .
+          git add -A
+          test "$(git write-tree)" = "7fd2b500bdc90d2147bbbb4be7b6b50a29df7ad9"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Import audited Rust MC Playtest 16 source tree'
+          git push origin HEAD:main
