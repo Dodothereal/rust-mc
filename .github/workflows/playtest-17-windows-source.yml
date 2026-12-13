@@ -1,0 +1,27 @@
+name: Windows Playtest 17 source checks
+on:
+  push:
+    branches: ['qa/playtest-17-windows']
+    paths: ['.github/workflows/playtest-17-windows-source.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d673202d0a77bdc0ae5f8f833063a0ad6497e830
+          persist-credentials: false
+      - name: Confirm x64 Windows and compile the published source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64') { throw 'Expected an x64 Windows runner.' }
+          rustc --version
+          cargo test --release --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Windows source tests failed.' }
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows build failed.' }
+          Write-Host 'PASS: tested this Git commit from source on Windows x64. No test of the previously shipped ZIP or interactive GPU output.'
