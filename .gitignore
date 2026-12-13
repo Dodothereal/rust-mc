@@ -1,0 +1,10 @@
+/target/
+/private/
+/captures/
+/saves/
+/dist/
+.DS_Store
+*.swp
+*.bak
+*.trace
+.env*
