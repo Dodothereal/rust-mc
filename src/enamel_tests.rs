@@ -218,6 +218,7 @@ fn native_ink_and_pointer_agree() -> Result<()> {
             plate.click(c, (clear[0] + 5, clear[1] + 6), Action::ClearTable);
             assert!(c.g.pack.grid.iter().all(|s| s.empty()) && c.g.pack.hand.empty());
             assert_eq!(c.g.pack.count(Cedar), 1);
+            filled(c, &plate, dir.as_deref(), large)?;
             plate.click(c, (165, 13), find);
             assert_eq!(c.g.pane, Pane::Atlas);
             tap(c, Escape);
@@ -278,5 +279,109 @@ fn native_ink_and_pointer_agree() -> Result<()> {
         }
     }
     assert!(faults.is_empty(), "lost pixel coverage: {faults:?}");
+    Ok(())
+}
+
+// In an earlier build the funded arrow lost 39/64 ink cells as soon as the
+// pointer reached the lower Timber well. Exercise the real painted regions
+// and transfer actions, not a reconstruction of the tooltip rectangles.
+fn filled(c: &mut Client, plate: &Plate, dir: Option<&Path>, large: bool) -> Result<()> {
+    let name = if large { "pick" } else { "table" };
+    let rows: &[(usize, u32, u32)] = if large {
+        &[
+            (0, 33, 33),
+            (1, 53, 33),
+            (2, 73, 33),
+            (4, 53, 53),
+            (7, 53, 73),
+        ]
+    } else {
+        &[(0, 117, 33), (1, 137, 33), (3, 117, 53), (4, 137, 53)]
+    };
+    let expected = if large { Pick } else { Bench };
+    // Two small fixture stacks, one paid block placement already made.
+    let timber = if large { 12 } else { 14 };
+    assert!(c.g.pack.slots[timber].empty());
+    if large {
+        assert!(c.g.pack.slots[11].empty());
+        c.g.pack.slots[11] = Stack::new(Limestone, 3);
+        c.g.pack.slots[timber] = Stack::new(Boards, 2);
+    } else {
+        c.g.pack.slots[timber] = Stack::new(Boards, 4);
+    }
+    let mut was = None;
+    for &(n, x, y) in rows {
+        let (i, k) = if large && n < 3 {
+            (11, Limestone)
+        } else {
+            (timber, Boards)
+        };
+        if was != Some(i) {
+            assert!(c.g.pack.hand.empty());
+            plate.click(c, (18 + 20 * (i - 9) as u32, 101), Action::Slot(i));
+            was = Some(i);
+        }
+        plate.hit(c, (x, y), Action::Slot(TABLE + n));
+        click(c, Right);
+        assert_eq!(c.g.pack.grid[n], Stack::new(k, 1));
+    }
+    assert!(c.g.pack.hand.empty());
+    assert_eq!(
+        c.g.pack.product().map(|n| RECIPES[n].product),
+        Some(expected)
+    );
+    c.pointer(0., 0.);
+    let p = plate.p;
+    let ready = Plate::capture(c, p, dir, &format!("{name}-ready"))?;
+    let (a, b, w, ox, oy, cells) = if large {
+        (86, 48, 18, 108, 40, 64)
+    } else {
+        (149, 39, 13, 164, 31, 49)
+    };
+    let (ax, ay) = plate.corner(a, b);
+    let (fx, fy) = plate.corner(ox, oy);
+    assert_eq!(ready.count(ax, ay, w, 9, 0x285e5a), cells * p * p);
+    for &(n, x, y) in rows {
+        plate.hit(c, (x, y), Action::Slot(TABLE + n));
+        let labeled = Plate::capture(c, p, dir, &format!("{name}-part-{n}"))?;
+        assert_eq!(
+            labeled.count(ax, ay, w, 9, 0x285e5a),
+            cells * p * p,
+            "{name} well {n} at {:?}",
+            ready.size
+        );
+        let mut label_ink = 0;
+        for row in fy..fy + 24 * p {
+            let at = ((row * ready.size[0] + fx) * 4) as usize;
+            let out = at..at + (96 * p) as usize;
+            assert_eq!(
+                ready.data[out.clone()],
+                labeled.data[out],
+                "{name} well {n} result row {row}"
+            );
+        }
+        for (u, s) in labeled
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(ready.data.as_chunks::<4>().0)
+        {
+            label_ink += u32::from(u != s && u[..3] == [0xff, 0xf8, 0xdd]);
+        }
+        assert!(label_ink > 30 * p * p, "hint missing above {name} well {n}");
+    }
+    plate.hit(c, (ox + 12, oy + 12), Action::TakeProduct);
+    let out = Plate::capture(c, p, dir, &format!("{name}-take"))?;
+    assert_eq!(out.count(ax, ay, w, 9, 0x285e5a), cells * p * p);
+    click(c, Left);
+    assert_eq!(c.g.pack.hand, Stack::new(expected, 1));
+    assert!(c.g.pack.grid.iter().all(|s| s.empty()));
+    plate.click(
+        c,
+        (18 + 20 * (timber - 9) as u32, 101),
+        Action::Slot(timber),
+    );
+    assert_eq!(c.g.pack.slots[timber], Stack::new(expected, 1));
     Ok(())
 }

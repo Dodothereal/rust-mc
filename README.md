@@ -18,6 +18,12 @@ A voxel survival game set on three shores of the same tide. Sail the Sound, rais
 | --- | --- |
 | ![Lanterns marking the east road](images/lantern-cut.png) | ![Homeward passage on a skiff](images/skiff.png) |
 
+## Above the baths
+
+![Flight over the cedar terraces and the Prism Baths](images/ridge.png)
+
+In Workshop, press **V** if you’re not already flying, then hold **Space** to rise above the pier. Head north over the ridge. This view uses ten chunks of detailed terrain and a simplified 100-chunk outer survey.
+
 ## One log, four timber
 
 1. Choose an empty shelf and press **Enter**. On the first shore of seed `64010`, head north from the pier and step west to the fallen cedar. Hold **left click** to cut a log and walk over it.
@@ -62,7 +68,7 @@ Choose **one ZIP** from the same paired release. Extract it into an empty folder
 
 Check the release notes and SHA-256 for the file you downloaded. Do not disable your system’s security checks. The two builds share the same game sources, materials, controls, sound generator and disk format. Renderer, audio driver, signatures and display performance are platform-specific.
 
-**Coming from an earlier playtest?** Back up the old worlds first. This build uses its own data folder, **Cairncurrent**. To copy an earlier voyage, select an empty shelf, drop a single supported JSON file on the title screen, then press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
+**Coming from Playtest 16?** Both versions open the same **Cairncurrent** worlds. Quit both games and back up the data folder before switching. For older playtests only, copy one voyage into an empty shelf: drop a supported JSON on the title screen and press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
 
 ## Build from source
 

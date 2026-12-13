@@ -168,12 +168,42 @@ impl Chest<'_, '_> {
             };
             let native = self.c.p.ctx().pixels_per_point();
             let snap = |v: f32| (v * native).round() / native;
-            let r = rect(
-                snap(x.clamp(q, (right - w - q).max(q))),
-                snap(y.clamp(q, (bottom - h - q).max(q))),
-                w,
-                h,
-            );
+            // The order arrow and its result are one piece of information.
+            // A pointer over a lower ingredient must not split that pair.
+            // Keep the hint as close as possible, using the other edge of the
+            // source if the usual anchor covers the result. Snap first: a
+            // logical gap can disappear on a one-pixel display.
+            let place = |x: f32, y: f32| {
+                rect(
+                    snap(x.clamp(q, (right - w - q).max(q))),
+                    snap(y.clamp(q, (bottom - h - q).max(q))),
+                    w,
+                    h,
+                )
+            };
+            let mut r = place(x, y);
+            if g.pane == Pane::Pack {
+                let output = if g.kit.large() {
+                    self.l.r(85., 39., 48., 26.)
+                } else {
+                    self.l.r(148., 30., 41., 26.)
+                };
+                if r.intersects(output) {
+                    let gap = 2. * q;
+                    if let Some(clear) = [
+                        place(x, source.bottom() + gap),
+                        place(x, output.top() - h - gap),
+                        place(x, output.bottom() + gap),
+                        place(source.left() - w - gap, y),
+                        place(source.right() + gap, y),
+                    ]
+                    .into_iter()
+                    .find(|r| !r.intersects(output) && !r.intersects(source))
+                    {
+                        r = clear;
+                    }
+                }
+            }
             self.c.flat(r, alpha(rgb(0x121725), 247));
             self.c.flat(r.shrink(q), rgb(0x527476));
             self.c.flat(r.shrink(q * 2.), rgb(0x18202d));

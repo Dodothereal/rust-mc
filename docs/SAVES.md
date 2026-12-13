@@ -1,6 +1,8 @@
 # Chart and save compatibility
 
-**Back up an earlier world before importing it.** Close both builds first. Keep each application and its downloads in a separate folder. This playtest writes **format 16** under a distinct data name, **Cairncurrent**. Rust MC does not search for an older installation or migrate it at launch.
+**Playtests 16 and 17 share the same four shelves.** Both read and write **format 16** inside **Cairncurrent**. Quit both games, copy the complete folder to a separate backup and keep both downloads in separate locations. Launch only one copy at a time. There is no import step from 16 to 17. Progress saved in one build changes the files seen by the other. To restore the exact earlier state, close the game and use your backup.
+
+For files from Playtest 15.1 or earlier, use the one-file procedure below. Rust MC does not search old folders or migrate files at launch.
 
 ## Where the files are
 
@@ -13,7 +15,7 @@ Shelf **01** uses `charts-v16/` immediately within the data directory. Shelves *
 
 A normal save is requested after about 35 seconds of play since the last one. Use **F5** in the world before leaving. Check for any warning. Do not copy a live shelf while it is being written.
 
-## Copy one previous voyage
+## Copy one voyage from 15.1 or earlier
 
 1. Pick a **known save JSON** written by the earlier voxel playtest. For example, on shelf 01 of playtest 15.1 it was `charts-v15/expedition.json` under that app’s data directory. A shelf 03 workshop was `shelf-03/charts-v15/workshop.json`. Do not choose an unrelated game’s data, a directory or a renamed file.
 2. Launch Rust MC and select an empty shelf **01–04**. Drop the **one** JSON file on the title screen. Press **I** to confirm the displayed shelf while the prompt is active, or **Esc** to cancel. A drop by itself does not read or import the chart.

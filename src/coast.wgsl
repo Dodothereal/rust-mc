@@ -290,8 +290,10 @@ struct Distant {
 @vertex fn relief(a:ReliefCell, @builtin(vertex_index) n:u32)->Distant{
     let side=a.ink.w;
     let size=i32(side&31u);
-    let plant=(side&64u)!=0u;
-    let sea=side&32u;
+    let chart_ink=side&224u;
+    let plant=chart_ink==64u;
+    let turf=chart_ink==96u;
+    let sea=select(0u,32u,chart_ink==32u);
     let left=a.local.xy+g.chart.xy;
     let centre=left+size/2;
     let d=vec2f(centre)-g.eye.xz;
@@ -316,13 +318,13 @@ struct Distant {
         let delta=select(d.y,d.x,axial);
         let plus=delta<0.;
         let id=select(2u,0u,axial)+select(0u,1u,plus);
-        let bottom=f32(a.skirt[id])-g.region.y-select(0.,.125,f32(a.skirt[id])==g.optics.w);
+        let bottom=select(f32(a.skirt[id])-g.region.y-select(0.,.125,f32(a.skirt[id])==g.optics.w),lo,plant);
         let axis=select(0.,extent,plus);
         let f=select(-1.,1.,plus);
         at=corner+select(vec2f(uv.x*extent,axis),vec2f(axis,uv.x*extent),axial);
         normal=select(vec3f(0.,0.,f),vec3f(f,0.,0.),axial);
         y=mix(min(hi,bottom),hi,uv.y);
-        shade=select(.78+.18*uv.y,.60+.46*uv.y,plant);
+        shade=select(.78+.18*uv.y,.80+.31*uv.y,plant);
     }
     let p=vec3f(at.x,y,at.y);
     let beam=sat(dot(sun,normal))*day()*(1.-.73*g.weather.x);
@@ -330,7 +332,34 @@ struct Distant {
     let tint=vec3f(a.ink.rgb)/255.;
     var c=tint*(low*(.76+.24*normal.y)+gold()*(.65*beam)+.074)*shade;
     if cavern(){c=tint*vec3f(.36,.49,.70)*(.74+.26*normal.y);}
-    return Distant(g.clip*vec4f(p,1.),p,c,side);
+    var flags=side;
+    if plant || turf {
+        // Approximate open-sky irradiance at crown scale. Store the same
+        // linear combination of ambient shade, direct light and return as
+        // the detailed foliage shader. Hue comes from the actual atlas.
+        let l=sat(dot(sun,normal));
+        let daylight=day();
+        let direct=select(l,.38+.62*l,plant)*daylight*(1.-.72*g.weather.x);
+        let ambient=mix(vec3f(.17,.24,.39),vec3f(.445,.557,.714),daylight);
+        let fill=vec3f(.103,.078,.050)*sat(1.-normal.y)*daylight*(.72+.28*normal.x-.17*normal.z);
+        let moon=vec3f(.144,.102,.069)*(1.-daylight)*(1.-.52*g.weather.x)*.78;
+        let light=ambient*(.8+normal.y*.2)+gold()*direct*.753+fill+vec3f(.078,.074,.083)+moon;
+        let sky=select(light,vec3f(.32,.43,.68)*(.72+.3*normal.y)+vec3f(.17,.21,.3)*l,cavern());
+        let cap=face==0u;
+        let bark=u32(select(a.skirt.y,a.skirt.x,cap))&255u;
+        let layer=select(bark,select(a.ink.y,a.ink.x,cap),turf);
+        let dry=f32(a.ink.z)/90.;
+        let grass=vec3f(213.+38.*dry,251.-12.*dry,251.-52.*dry)/255.;
+        let soil=select(vec3f(.975),grass,cap);
+        // A simplified crown exposes far fewer sky-facing terraces
+        // than the real branches. Feed diffuse skylight back into the
+        // single slab; the storm, night and cave terms still apply.
+        let return_light=vec3f(.080,.125,.032)*daylight*(1.-.72*g.weather.x);
+        let daylight_fill=select(vec3f(0.),return_light,plant && !cavern());
+        c=select(tint,soil,turf)*(sky+daylight_fill)*shade;
+        flags=side|(face<<8u)|(layer<<10u);
+    }
+    return Distant(g.clip*vec4f(p,1.),p,c,flags);
 }
 @fragment fn distant(i:Distant)->@location(0)vec4f{
     let gap=i.world-g.eye.xyz;
@@ -339,29 +368,44 @@ struct Distant {
     // Average out subpixel needles on the distant relief, especially on
     // oblique slopes. Retain the block-scale colour under camera motion.
     let fp=max(length(dpdx(i.world)),length(dpdy(i.world)));
+    let plant_class=i.flags&224u;
+    let leaf=plant_class==64u;
+    let turf=plant_class==96u;
+    let face=(i.flags>>8u)&3u;
+    let uv=select(i.world.xz,vec2f(select(i.world.x,i.world.z,face==1u),-i.world.y),face!=0u);
+    let du=dpdx(uv);
+    let dv=dpdy(uv);
     if dot(gap.xz,gap.xz)>g.optics.z*g.optics.z{discard;}
     let wave=i.world.xz+g.region.xz;
     var c=i.colour;
-    if (i.flags&32u)!=0u {
+    if plant_class==32u {
         let r=reflect(dir,vec3f(0.,1.,0.));
         let base=select(vec3f(.028,.39,.5),vec3f(.09,.18,.37),cavern())*(.36+.64*day());
         let frost=.13+.68*pow(1.-sat(abs(dir.y)),3.1);
         let gold_line=pow(sat(dot(r,g.sun.xyz)),136.)*day()*(1.-g.weather.x);
         c=mix(base,aerial(r),frost)+gold()*.35*gold_line;
     }else{
-        let area=floor(vec3f(wave.x,i.world.y,wave.y)*1.012);
-        let moss=mix(hash(area.xy+area.z*vec2f(.162,1.161)),.5,smoothstep(.57,1.3,fp));
-        let leaf=(i.flags&64u)!=0u;
-        let fleck=hash(floor(wave*5.7+i.world.y*vec2f(.27,5.7)));
-        let grain=mix(fleck,.5,smoothstep(.092,.235,fp));
-        let v=select(.82+moss*.22,.60+moss*.52+grain*.24,leaf);
-        let detail=1.-smoothstep(121.,440.,d);
-        c*=mix(1.,v,detail);
-        if leaf {
-            c+=vec3f(.016,.038,.019)*detail;
-            // Cool, light sea-facing sprays and sunlit pepper-green tips.
-            let spray=1.-smoothstep(.26,.39,c.r);
-            c+=vec3f(.016,.048,.005)*spray*day()*detail;
+        if leaf || turf {
+            // Use the *same* authored leaf plate and world-frequency mip as
+            // the interactive cell. Take derivatives before wrapping the
+            // coordinates: the last and first texels share one footprint.
+            let layer=i32((i.flags>>10u)&255u);
+            let cut=textureSampleGrad(cuts,point,fract(uv),layer,du,dv);
+            // Meridian rebases in 256 m steps. Hash the low bits so camera
+            // rebases and negative positions do not recolour a leaf.
+            let cell=vec3f(vec3i(floor(i.world))&vec3i(255));
+            let relief=mix(hash(cell.xz+cell.y*vec2f(.53,.71)),.5,smoothstep(.57,1.3,fp));
+            // Needles 300 m away are still opaque clusters, not a second
+            // hollow cube to look through. A gap represents the darker
+            // spray behind it. Keep clusters stable under a camera turn.
+            let mass=mix(.85+relief*.25,1.,smoothstep(185.,710.,d));
+            c*=cut.rgb*mass*(.80+.20*cut.a);
+            let peak=max(c.r,max(c.g,c.b));
+            c/=1.+.44*max(0.,peak-.76);
+        } else {
+            let area=floor(vec3f(wave.x,i.world.y,wave.y)*1.012);
+            let moss=mix(hash(area.xy+area.z*vec2f(.162,1.161)),.5,smoothstep(.57,1.3,fp));
+            c*=mix(1.,.82+moss*.22,1.-smoothstep(121.,440.,d));
         }
     }
     return vec4f(fog(c,i.world),1.);
@@ -609,6 +653,12 @@ fn depth(uv:vec2f)->f32{
     let reflected_light=sat(.18+.82*daylight);
     let frame_c=lead.rgb*(lead_light+.19*reflected_light)+gold()*.048;
     return vec4f(fog(mix(c,frame_c,frame),f.world),sat(mix(alpha,1.,frame)));
+}
+
+// Use an unfiltered integer address in the working attachment, not the
+// presentation size. Preserve the complete colour and the coverage channel.
+@fragment fn transfer(s:Sheet)->@location(0)vec4f{
+    return textureLoad(background,vec2i(s.pos.xy),0);
 }
 
 @fragment fn sea(f:Out)->@location(0)vec4f{
