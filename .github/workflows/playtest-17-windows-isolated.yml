@@ -1,0 +1,29 @@
+name: Windows Playtest 17 isolated save-test diagnosis
+on:
+  push:
+    branches: ['qa/playtest-17-windows']
+    paths: ['.github/workflows/playtest-17-windows-isolated.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d673202d0a77bdc0ae5f8f833063a0ad6497e830
+          persist-credentials: false
+      - name: Run the failed test alone, the full suite serially, then build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64') { throw 'Expected an x64 Windows runner.' }
+          cargo test --release --locked --bin cairncurrent 'sim::first_light::tests::prior_versions_foreign_mark_coordinates_and_stale_chest_claims_fail_closed' -- --exact --test-threads=1
+          $isolated = $LASTEXITCODE
+          cargo test --release --locked -- --test-threads=1
+          $serial = $LASTEXITCODE
+          cargo build --release --locked
+          $build = $LASTEXITCODE
+          Write-Host "Exit codes: isolated=$isolated serial=$serial native_build=$build"
+          if ($isolated -ne 0 -or $serial -ne 0 -or $build -ne 0) { throw 'One or more native source checks failed.' }
