@@ -578,3 +578,110 @@ fn held_materials() -> Result<()> {
     }
     Ok(())
 }
+
+/// Two formerly conspicuous colour seams. Keep the actual motion trace,
+/// including its turn, eyepoint, wind and solar angle. Freeze at each stop
+/// and remove one ring at a time *only* for the synthetic matched-camera
+/// control, leaving the full-detail and fully simulated game unchanged.
+#[test]
+#[ignore = "offscreen 18/14/10/6-chunk matched-colour diagnostics"]
+fn crown_handoff() -> Result<()> {
+    let dir = directory()?;
+    let mut c = proof::memory(1920, 1080)?;
+    let t = c.r.picture();
+    // Real menu initialization feeds the font atlas before any bare
+    // target is drawn, even though no HUD is included in these controls.
+    c.advance_hits();
+    let mut receipt = String::new();
+    let mut at = None;
+    for tick in 0..=1427 {
+        proof::traverse_step(&mut c, tick)?;
+        // This is an unpaced pose comparison, not a streaming benchmark.
+        // On a busy CPU the async queue can fall behind an unrendered
+        // flight. Fill the next walking disc before it can clip the route.
+        let k = c.g.world.center;
+        if at != Some(k) {
+            c.g.world.fill(2);
+            at = Some(k);
+        }
+        let expected = match tick {
+            548 => Vec3::new(-6.855, 71.450, -62.334),
+            1427 => Vec3::new(156.445, 71.450, -281.302),
+            _ => continue,
+        };
+        let v = c.g.view();
+        anyhow::ensure!(
+            v.eye.distance(expected) < 0.002,
+            "drift from frozen flight: {tick} {:?}",
+            v.eye
+        );
+        let mut w = World::charted(
+            c.g.world.seed,
+            c.g.world.realm,
+            k,
+            18,
+            Default::default(),
+            c.g.world.edition,
+        );
+        w.epoch = c.r.epoch.wrapping_add(1);
+        w.fill(18);
+        c.r.synchronize(&mut w, true);
+        let mut previous: Option<Vec<u8>> = None;
+        let mut restore = std::collections::BTreeMap::new();
+        let mut first = Vec::new();
+        for r in [18, 14, 10, 6] {
+            let resident: std::collections::BTreeSet<_> = crate::world::ring(k, r)
+                .into_iter()
+                .map(|q| (q.x, q.y))
+                .collect();
+            let retired: Vec<_> =
+                c.r.patches
+                    .keys()
+                    .filter(|key| !resident.contains(*key))
+                    .copied()
+                    .collect();
+            for key in retired {
+                restore.insert(key, c.r.patches.remove(&key).unwrap());
+            }
+            c.r.still.invalidate();
+            assert_eq!(resident.len(), c.r.detail_mesh_count());
+            let image = bare(&mut c.r, &mut w, v, &t)?;
+            let again = bare(&mut c.r, &mut w, v, &t)?;
+            anyhow::ensure!(image == again, "unsteady ring {tick} {r}");
+            if let Some(ref old) = previous {
+                let changed = old
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(image.as_chunks::<4>().0)
+                    .filter(|(a, b)| a != b)
+                    .count();
+                anyhow::ensure!(
+                    changed > 1920 * 1080 / 400,
+                    "expected over a quarter percent frame handoff at {tick} {r}: {changed}"
+                );
+                receipt += &format!(
+                    "{tick} {r} {} patches {changed} changed pixels at {:?}, forward {:?}\n",
+                    c.r.detail_mesh_count(),
+                    v.eye,
+                    v.forward
+                );
+            } else {
+                first = image.clone();
+            }
+            png(
+                &dir.join(format!("flight-{tick:04}-d{r:02}.png")),
+                1920,
+                1080,
+                &image,
+            )?;
+            previous = Some(image);
+        }
+        c.r.patches.extend(restore);
+        c.r.still.invalidate();
+        let full = bare(&mut c.r, &mut w, v, &t)?;
+        anyhow::ensure!(first == full, "non-deterministic restored shoreline");
+    }
+    fs::write(dir.join("handoff.txt"), receipt)?;
+    Ok(())
+}

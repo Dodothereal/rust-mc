@@ -249,16 +249,33 @@ impl Client {
         let view = self.g.view();
         puppet::foreground(&mut self.hand, &self.g, w as f32 / h as f32);
         puppet::world(&mut self.actors, &self.g);
+        let before = self.g.pane;
         let hud = self.journal.draw(&self.r.ctx, &mut self.g, [w, h]);
         self.hit_pane = self.g.pane;
         self.hit_kit = self.current_kit();
-        self.r.draw(
+        // A watch may advance time, and the menu camera itself moves on
+        // the title. Conservatively allow only a settled in-game overlay.
+        let paused = !self.g.during_title
+            && self.g.pane == before
+            && matches!(
+                before,
+                Pane::Pack
+                    | Pane::Storage
+                    | Pane::Pause
+                    | Pane::Atlas
+                    | Pane::Settings
+                    | Pane::Index
+                    | Pane::Chart
+                    | Pane::Journal
+                    | Pane::Almanac
+            );
+        self.r.compose(
             target,
             &mut self.g.world,
             view,
-            &self.actors,
-            &self.hand,
+            (&self.actors, &self.hand),
             hud,
+            paused,
         );
         self.g.cues.clear();
     }

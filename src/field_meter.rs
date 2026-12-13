@@ -20,7 +20,7 @@ impl Stream {
             stamp: c.g.world.stamp,
             pane: c.g.pane,
             log: String::from(
-                "frame\tprevious\tpane\tboot_ms\tevent_ms\tupdate_ms\tdraw_submit_ms\tqueue_wait_ms\ttotal_ms\tx\ty\tz\tchunk_x\tchunk_z\tdetail_radius\tloaded\tdetail_meshes\tdirty\tpending\tedited\n",
+                "frame\tprevious\tpane\tboot_ms\tevent_ms\tupdate_ms\tdraw_submit_ms\tqueue_wait_ms\ttotal_ms\tx\ty\tz\tchunk_x\tchunk_z\tdetail_radius\tloaded\tdetail_meshes\tdirty\tpending\tedited\tretained_3d\n",
             ),
         }
     }
@@ -46,7 +46,7 @@ impl Stream {
         .map(|d| d.as_secs_f64() * 1000.);
         let _ = writeln!(
             self.log,
-            "{frame}\t{:?}\t{:?}\t{boot:.4}\t{events:.4}\t{update:.4}\t{draw:.4}\t{wait:.4}\t{total:.4}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{frame}\t{:?}\t{:?}\t{boot:.4}\t{events:.4}\t{update:.4}\t{draw:.4}\t{wait:.4}\t{total:.4}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             self.pane,
             c.g.pane,
             p.x,
@@ -59,7 +59,8 @@ impl Stream {
             c.r.detail_mesh_count(),
             w.dirty.len(),
             c.r.pending_meshes(),
-            self.stamp != w.stamp
+            self.stamp != w.stamp,
+            c.r.retained_world
         );
         self.last = done;
         self.stamp = w.stamp;

@@ -3,6 +3,14 @@
 #[cfg(test)]
 #[path = "dry_room.rs"]
 mod dry_room;
+#[cfg(test)]
+#[path = "pass_probe.rs"]
+mod pass_probe;
+#[path = "still.rs"]
+mod still;
+#[cfg(test)]
+#[path = "still_trials.rs"]
+mod still_trials;
 use crate::{
     mesh::{self, Geometry, Land, Vertex},
     terrain::*,
@@ -261,7 +269,6 @@ fn frustum(m: Mat4) -> [Vec4; 6] {
     [w + x, w - x, w + y, w - y, z, w - z]
 }
 struct Image {
-    texture: Texture,
     view: TextureView,
 }
 impl Image {
@@ -288,7 +295,7 @@ impl Image {
             usage: TextureUsages::RENDER_ATTACHMENT | usage,
         });
         let view = texture.create_view(&Default::default());
-        Self { texture, view }
+        Self { view }
     }
 }
 struct Screen {
@@ -308,14 +315,7 @@ fn entry<'a>(binding: u32, resource: BindingResource<'a>) -> BindGroupEntry<'a> 
 }
 impl Screen {
     fn new(d: &Device, w: u32, h: u32, l: &BindGroupLayout, scatter: &BindGroupLayout) -> Self {
-        let scene = Image::new(
-            d,
-            w,
-            h,
-            COLOUR,
-            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
-            "shore",
-        );
+        let scene = Image::new(d, w, h, COLOUR, TextureUsages::TEXTURE_BINDING, "shore");
         let depth = Image::new(
             d,
             w,
@@ -324,14 +324,7 @@ impl Screen {
             TextureUsages::TEXTURE_BINDING,
             "shore depth",
         );
-        let wet = Image::new(
-            d,
-            w,
-            h,
-            COLOUR,
-            TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-            "tide",
-        );
+        let wet = Image::new(d, w, h, COLOUR, TextureUsages::TEXTURE_BINDING, "tide");
         let rig_depth = Image::new(d, w, h, DEPTH, TextureUsages::empty(), "rig depth");
         let sampler = d.create_sampler(&SamplerDescriptor {
             min_filter: FilterMode::Linear,
@@ -384,6 +377,7 @@ struct Pipelines {
     field: RenderPipeline,
     air: RenderPipeline,
     terrain: RenderPipeline,
+    transfer: RenderPipeline,
     water: RenderPipeline,
     shower: RenderPipeline,
     glass: RenderPipeline,
@@ -468,6 +462,7 @@ impl Pipelines {
             terrain: make("vertex", "solid", 2, Some(COLOUR), true, true),
             field: make("relief", "distant", 1, Some(COLOUR), true, false),
             air: make("sheet", "scatter", 3, Some(COLOUR), false, false),
+            transfer: make("sheet", "transfer", 3, Some(COLOUR), false, false),
             water: make("vertex", "sea", 3, Some(COLOUR), false, false),
             shower: make("vertex", "shower", 1, Some(COLOUR), true, false),
             glass: make("vertex", "glazing", 3, Some(COLOUR), false, true),
@@ -477,12 +472,16 @@ impl Pipelines {
     }
 }
 pub struct Renderer {
+    #[cfg(test)]
+    trace: Option<pass_probe::Trace>,
     pub gpu: Device,
     pub queue: Queue,
     pub format: TextureFormat,
     pub ctx: egui::Context,
     gui: egui_wgpu::Renderer,
     screen: Screen,
+    still: still::Still,
+    pub(crate) retained_world: bool,
     layout: BindGroupLayout,
     scatter: BindGroupLayout,
     pub(crate) home: Edition,
@@ -592,6 +591,8 @@ impl Renderer {
         let gpu_name = format!("{} · {:?}", information.name, information.backend);
         let (gpu, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
             label: Some("Cairncurrent"),
+            #[cfg(test)]
+            required_features: pass_probe::required(&adapter)?,
             ..Default::default()
         }))?;
         let surface_cfg = if let Some(s) = surface {
@@ -701,12 +702,16 @@ impl Renderer {
         let drops = GpuMesh::stream(&gpu);
         Ok((
             Self {
+                #[cfg(test)]
+                trace: pass_probe::Trace::new(&gpu, &queue),
                 gpu,
                 queue,
                 format,
                 ctx,
                 gui,
                 screen,
+                still: Default::default(),
+                retained_world: false,
                 layout,
                 scatter,
                 home,
@@ -755,6 +760,7 @@ impl Renderer {
             ((h as f32 * scale).round() as u32).max(1),
         );
         if w != self.screen.w || h != self.screen.h {
+            self.still.invalidate();
             self.screen = Screen::new(&self.gpu, w, h, &self.layout, &self.scatter);
         }
     }
@@ -763,6 +769,9 @@ impl Renderer {
     }
     fn survey_frame(&mut self, world: &mut World, all: bool, focus: glam::Vec2) -> bool {
         let fresh = world.epoch != self.epoch;
+        if fresh || all || !world.removed.is_empty() {
+            self.still.invalidate();
+        }
         if fresh {
             self.patches.clear();
             self.epoch = world.epoch;
@@ -795,6 +804,9 @@ impl Renderer {
         near
     }
     fn install(&mut self, land: Land, center: Key) -> bool {
+        // Even a new mesh at the same key can change a distant silhouette.
+        // Never proxy this with the near-shadow bit or the resident count.
+        self.still.invalidate();
         let k = land.ck;
         self.patches
             .insert((k.x, k.y), Resident::new(&self.gpu, land));
@@ -844,7 +856,18 @@ impl Renderer {
         v: View,
         actors: &Geometry,
         hand: &Geometry,
+        hud: egui::FullOutput,
+    ) {
+        self.compose(target, world, v, (actors, hand), hud, false);
+    }
+    pub(crate) fn compose(
+        &mut self,
+        target: &TextureView,
+        world: &mut World,
+        v: View,
+        (actors, hand): (&Geometry, &Geometry),
         mut hud: egui::FullOutput,
+        paused: bool,
     ) {
         self.sync_atlas(&mut hud.textures_delta);
         self.resize(self.native[0], self.native[1], v.quality);
@@ -859,9 +882,6 @@ impl Renderer {
         } else {
             crate::squall::shower(&mut self.shower, world, &v);
         }
-        self.drops.upload(&self.gpu, &self.queue, &self.shower);
-        self.actors.upload(&self.gpu, &self.queue, actors);
-        self.hand.upload(&self.gpu, &self.queue, hand);
         let s = &self.screen;
         let ratio = s.w as f32 / s.h as f32;
         let clip = v.projection(ratio);
@@ -933,9 +953,26 @@ impl Renderer {
             full: vistas::resident_bitmap(world.center, self.patches.keys()),
             rig: rig_lens(ratio).to_cols_array(),
         };
+        let mut enc = self.gpu.create_command_encoder(&Default::default());
+        let eligible = paused && world.dirty.is_empty() && self.horizon.outstanding() == 0;
+        if !eligible || recast {
+            self.still.invalidate();
+        }
+        self.retained_world = eligible
+            && self.still.matches_or_replace(
+                &frame,
+                world,
+                self.native,
+                [actors, hand, &self.shower],
+            );
+        if self.retained_world {
+            return self.present(target, enc, hud);
+        }
+        self.drops.upload(&self.gpu, &self.queue, &self.shower);
+        self.actors.upload(&self.gpu, &self.queue, actors);
+        self.hand.upload(&self.gpu, &self.queue, hand);
         self.queue
             .write_buffer(&self.ubo, 0, bytemuck::bytes_of(&frame));
-        let mut enc = self.gpu.create_command_encoder(&Default::default());
         let camera = frustum(clip);
         let mut seen: Vec<_> = self
             .patches
@@ -953,6 +990,8 @@ impl Renderer {
             let lamp = frustum(self.last_light);
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("sun occluders"),
+                #[cfg(test)]
+                timestamp_writes: self.trace.as_ref().map(|t| t.markers(0)),
                 color_attachments: &[],
                 depth_stencil_attachment: depth(&self.shadow.view),
                 ..Default::default()
@@ -968,6 +1007,8 @@ impl Renderer {
         {
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("terrain"),
+                #[cfg(test)]
+                timestamp_writes: self.trace.as_ref().map(|t| t.markers(1)),
                 color_attachments: &[colour(&s.scene.view, LoadOp::Clear(Color::BLACK))],
                 depth_stencil_attachment: depth(&s.depth.view),
                 ..Default::default()
@@ -1000,20 +1041,22 @@ impl Renderer {
                 self.triangles += self.drops.count as usize / 3;
             }
         }
-        enc.copy_texture_to_texture(
-            s.scene.texture.as_image_copy(),
-            s.wet.texture.as_image_copy(),
-            s.scene.texture.size(),
-        );
         {
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shallow water"),
-                color_attachments: &[colour(&s.wet.view, LoadOp::Load)],
+                #[cfg(test)]
+                timestamp_writes: self.trace.as_ref().map(|t| t.markers(2)),
+                color_attachments: &[colour(&s.wet.view, LoadOp::Clear(Color::BLACK))],
                 ..Default::default()
             });
             r.set_bind_group(0, &self.uniform, &[]);
             r.set_bind_group(1, &self.light, &[]);
             r.set_bind_group(2, &s.water_bind, &[]);
+            // A transfer encoder between the opaque and refracting passes
+            // creates a long scheduling bubble on some tiled devices. Put
+            // those exact source texels into this same attachment instead.
+            r.set_pipeline(&self.pipes.transfer);
+            r.draw(0..3, 0..1);
             r.set_pipeline(&self.pipes.water);
             for p in seen.iter().rev() {
                 if let Some(ref mesh) = p.water {
@@ -1034,6 +1077,8 @@ impl Renderer {
         if shafts {
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("shadow-clipped solar volume"),
+                #[cfg(test)]
+                timestamp_writes: self.trace.as_ref().map(|t| t.markers(3)),
                 color_attachments: &[colour(&s.air.view, LoadOp::Clear(Color::BLACK))],
                 ..Default::default()
             });
@@ -1046,6 +1091,8 @@ impl Renderer {
         if self.hand.count > 0 {
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("view rig"),
+                #[cfg(test)]
+                timestamp_writes: self.trace.as_ref().map(|t| t.markers(4)),
                 color_attachments: &[colour(&s.wet.view, LoadOp::Load)],
                 depth_stencil_attachment: depth(&s.rig_depth.view),
                 ..Default::default()
@@ -1055,6 +1102,17 @@ impl Renderer {
             r.set_pipeline(&self.pipes.rig);
             self.hand.draw(&mut r, 0);
         }
+        self.present(target, enc, hud);
+    }
+    // Never cache a target, cursor, screen overlay, recipe or glyph. This is
+    // also the only path which consumes egui's ordered set/free texture deltas.
+    fn present(
+        &mut self,
+        target: &TextureView,
+        mut enc: CommandEncoder,
+        mut hud: egui::FullOutput,
+    ) {
+        let s = &self.screen;
         let desc = egui_wgpu::ScreenDescriptor {
             size_in_pixels: self.native,
             pixels_per_point: hud.pixels_per_point,
@@ -1066,6 +1124,8 @@ impl Renderer {
         {
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("presentation"),
+                #[cfg(test)]
+                timestamp_writes: self.trace.as_ref().map(|t| t.markers(5)),
                 color_attachments: &[colour(target, LoadOp::Clear(Color::BLACK))],
                 ..Default::default()
             });
@@ -1079,7 +1139,15 @@ impl Renderer {
                 self.gui.render(&mut r.forget_lifetime(), &jobs, &desc);
             }
         }
+        #[cfg(test)]
+        if let Some(t) = &self.trace {
+            t.resolve(&mut enc);
+        }
         self.queue.submit(extras.into_iter().chain([enc.finish()]));
+        #[cfg(test)]
+        if let Some(t) = &self.trace {
+            t.collect(self).expect("GPU pass readback");
+        }
         self.free_atlas(&mut hud.textures_delta);
     }
     pub fn wait(&self) -> Result<()> {

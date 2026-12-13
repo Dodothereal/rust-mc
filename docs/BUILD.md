@@ -54,15 +54,34 @@ CAIRNCURRENT_VISTA_DIR=captures/vista cargo test --release --frozen render::vist
 
 The wall crosses the x=15/16 chunk boundary. Its counter, grips and belt contain nine positions, including adjoining slate faces. Set `CAIRNCURRENT_SCAN=1` on a wall test to retain the raw camera pan. The separate straight walk records a level runway, not rough ground. The enamel test compares drawn controls with real pointer hits at multiple drawable sizes, including 600 × 350 and 640 × 380.
 
+The canopy check replays the instrumented flight controls to ticks **548** and **1427** and requires both eye coordinates to agree with the signed route within two millimetres. It fills an immediate walking disc to prevent unpaced simulation from outrunning terrain. The resulting reference images show the same view at four settled mesh footprints (**18, 14, 10, 6**). It reads each twice and restores the 18-chunk picture. These isolated world renders omit the UI and player model. They are **not** benchmarks.
+
+For the paused-scenes test, use a fresh output folder. It compares retained GPU pixels and hit rectangles with a forced redraw, including resize, held-object, rain, interface, camera and terrain changes.
+
+```sh
+CAIRNCURRENT_STILL_DIR=captures/stop cargo test --release --frozen render::still_trials -- --include-ignored --test-threads=1
+```
+
 ## Timing
 
 ```sh
 target/release/cairncurrent --traverse captures/flight
+target/release/cairncurrent --kit-stream captures/field
 target/release/cairncurrent --bench
 target/release/cairncurrent --first-input captures/first
 ```
 
 Flight renders and fences each 1920 × 1080 offscreen frame, with 360 frames for take-off, 1,200 cross-country and 150 to settle. The process does not wait on display refresh. Compare the same camera trace in alternating run order and keep the full frame table, including stalls. **First input** uses a hidden macOS AppKit window and synthetic shelf. None of these tests measures monitor presentation, native Windows performance or input-to-photon latency.
+
+The unprimed field route writes a `retained_3d` column in `frames.tsv`. Compare each frame by index with the same route in another build, not a random quiet scene. A true entry means the frozen world surfaces were reused. UI drawing, grading and queue wait still occurred. Menu transitions and late geometry can require an extra draw.
+
+For a **separate** diagnostic, a test build can request render-pass timestamps on supported hardware:
+
+```sh
+CAIRNCURRENT_PASS_DIR=captures/probe cargo test --release --frozen render::pass_probe::costs_over_same_seams -- --ignored --test-threads=1
+```
+
+GPU clocks can overlap on a tiled chip. Completion-to-completion intervals help localize a stall; do not sum them, compare them directly with presentation intervals or treat instrumented values as ordinary build timings. Normal player builds do not enable timestamp queries.
 
 ## Distribution
 

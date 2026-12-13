@@ -744,6 +744,39 @@ fn patterns(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Shared input for the live traverse and the two fixed-camera handoff controls.
+pub(super) fn traverse_step(c: &mut Client, tick: usize) -> Result<()> {
+    match tick {
+        0 => tap(c, KeyB),
+        1 => {
+            if !c.g.player.flying {
+                tap(c, KeyV);
+            }
+            c.physical_key(Space, true);
+        }
+        360 => {
+            c.physical_key(Space, false);
+            c.physical_key(ControlLeft, true);
+            c.physical_key(KeyW, true);
+            c.g.look(0., 260.);
+            ensure!(
+                c.g.player.p.y > 63.,
+                "Insufficient clearance: {:?}",
+                c.g.player.p
+            );
+        }
+        780..=879 => c.g.look(5.5, 0.),
+        1280..=1379 => c.g.look(-4.75, 0.),
+        1560 => {
+            c.physical_key(KeyW, false);
+            c.physical_key(ControlLeft, false);
+        }
+        _ => {}
+    }
+    c.update(1. / 60.);
+    Ok(())
+}
+
 /// A traversal benchmark for actual live terrain work. No end-to-end loader
 /// wait, camera reposition or prewarm. The GPU fence separates this from the
 /// foreground display, and the controlled 60 Hz simulation is not an FPS claim.
@@ -770,34 +803,7 @@ pub fn traverse(dir: &Path) -> Result<()> {
         .count();
     for tick in 0..1710 {
         let start = Instant::now();
-        match tick {
-            0 => tap(&mut c, KeyB),
-            1 => {
-                if !c.g.player.flying {
-                    tap(&mut c, KeyV);
-                }
-                c.physical_key(Space, true);
-            }
-            360 => {
-                c.physical_key(Space, false);
-                c.physical_key(ControlLeft, true);
-                c.physical_key(KeyW, true);
-                c.g.look(0., 260.);
-                ensure!(
-                    c.g.player.p.y > 63.,
-                    "Insufficient clearance: {:?}",
-                    c.g.player.p
-                );
-            }
-            780..=879 => c.g.look(5.5, 0.),
-            1280..=1379 => c.g.look(-4.75, 0.),
-            1560 => {
-                c.physical_key(KeyW, false);
-                c.physical_key(ControlLeft, false);
-            }
-            _ => {}
-        }
-        c.update(1. / 60.);
+        traverse_step(&mut c, tick)?;
         let updated = Instant::now();
         c.draw(&view);
         let sent = Instant::now();

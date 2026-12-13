@@ -20,7 +20,11 @@ const BAND: i32 = STEP * 4;
 const APRON: i32 = STEP * 3;
 const BANDS: i32 = (REACH + APRON) / BAND;
 const WET: u8 = 32;
+// The high three bits encode one plot class, never independent flags.
+#[cfg(test)]
+const CLASS: u8 = 0xe0;
 const LEAF: u8 = 64;
+const TURF: u8 = 96;
 const CEILING: u8 = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,8 +113,8 @@ struct Plot {
 #[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
 pub(super) struct Prism {
     local: [i16; 4], // anchor-relative x z, global bottom / top
-    dye: [u8; 4],    // RGB, width | wet / crown / cave roof
-    skirt: [i8; 4],  // west east north south
+    dye: [u8; 4],    // colour metadata and width | class
+    skirt: [i8; 4],  // west east north south, or crown cap/side tile IDs
 }
 impl Prism {
     pub(super) const LAYOUT: VertexBufferLayout<'static> = VertexBufferLayout {
@@ -235,15 +239,24 @@ fn sector(chart: Chart, corner: IVec2, into: &mut Vec<Prism>) {
             ));
             continue;
         }
-        let wet = if p.material == Kind::Tide { WET } else { 0 };
-        into.push(Prism::new(
-            tor,
-            p.base,
-            p.top,
-            p.material,
-            stride as u8 | wet,
-            sides,
-        ));
+        let class = match p.material {
+            Kind::Tide => WET,
+            Kind::Turf | Kind::Sward => TURF,
+            _ => 0,
+        };
+        let mut tile = Prism::new(tor, p.base, p.top, p.material, stride as u8 | class, sides);
+        if class == TURF {
+            // Grazing flight exposes both the green cap and the soil
+            // under the grass seam. Keep both plates and a one-byte
+            // quantization of this plot's biome value in the same stride.
+            let center = at + IVec2::splat(stride / 2);
+            let wash =
+                crate::tiles::Wash::column(center.x, center.y, chart.seed).colour(p.material, true);
+            tile.dye[0] = crate::tiles::tile(p.material, true);
+            tile.dye[1] = crate::tiles::tile(p.material, false);
+            tile.dye[2] = (38 + i32::from(wash[0]) - i32::from(wash[2])).clamp(0, 90) as u8;
+        }
+        into.push(tile);
         if p.ceiling < TOP {
             into.push(Prism::new(
                 tor,
@@ -293,15 +306,27 @@ fn trees(chart: Chart, into: &mut Vec<Prism>, corner: IVec2, stride: i32, y: i32
                 _ => 5 + (q % 4) as i32,
             };
             let root = p - chart.anchor;
+            // The six-metre grove candidate, not the current survey anchor,
+            // owns the tint. A tree cannot change colour as its plot retires.
+            let wash = crate::tiles::Wash::column(p.x, p.y, chart.seed).colour(kind, true);
             let mut add = |shift: IVec2, r: i32, bottom: i32, top: i32, k: Kind, flags: u8| {
-                into.push(Prism::new(
+                let mut piece = Prism::new(
                     root + shift - IVec2::splat(r),
                     bottom,
                     top,
                     k,
                     flags | (r * 2 + 1) as u8,
                     [bottom; 4],
-                ))
+                );
+                if flags == LEAF {
+                    // Crowns already have a uniform bottom at local.z.
+                    // Carry two atlas IDs in those otherwise repeated
+                    // bytes. Keep 16 bytes per instance at every range.
+                    piece.dye[..3].copy_from_slice(&wash);
+                    piece.skirt[0] = crate::tiles::tile(k, true) as i8;
+                    piece.skirt[1] = crate::tiles::tile(k, false) as i8;
+                }
+                into.push(piece);
             };
             let zero = IVec2::ZERO;
             if stride <= 4 {
@@ -667,6 +692,56 @@ mod tests {
         }
     }
 
+    #[test]
+    fn canopy_pigment_tracks_the_real_root_and_not_the_recast_anchor() {
+        use crate::catalogue::Kind::{Blossom, Cap, Coral, Leaves, Needles, Starleaf};
+        use crate::tiles::{Wash, tile};
+        assert_eq!(std::mem::size_of::<Prism>(), 16);
+        let mut species = std::collections::BTreeSet::new();
+        for realm in [Realm::Sound, Realm::Hollow, Realm::Orchard] {
+            for z in -19..=19 {
+                for x in -18..=19 {
+                    let chart = Chart { realm, ..home() };
+                    let t = ivec2(x * 6, z * 6);
+                    let q = bits(x, z, chart.realm.seed(chart.seed) ^ 147);
+                    let p = t + ivec2((q % 5) as i32, ((q >> 5) % 5) as i32);
+                    for wet in [0.31, 0.45, 0.73] {
+                        let mut cells = Vec::new();
+                        trees(chart, &mut cells, p, 1, 7, wet);
+                        let Some(leaf) = cells.iter().find(|p| p.dye[3] & CLASS == LEAF) else {
+                            continue;
+                        };
+                        let anchor = ivec2(-STEP, STEP);
+                        let mut next = Vec::new();
+                        trees(Chart { anchor, ..chart }, &mut next, p - anchor, 1, 7, wet);
+                        assert_eq!(cells.len(), next.len());
+                        for (a, b) in cells.iter().zip(next) {
+                            assert_eq!((a.dye, a.skirt), (b.dye, b.skirt));
+                            assert_eq!(a.local[0] as i32, b.local[0] as i32 + anchor.x);
+                            assert_eq!(a.local[1] as i32, b.local[1] as i32 + anchor.y);
+                        }
+                        let k = match realm {
+                            Realm::Sound if wet < 0.34 => Blossom,
+                            Realm::Sound if wet < 0.60 && q % 7 < 3 => Leaves,
+                            Realm::Sound => Needles,
+                            Realm::Orchard if q % 4 == 1 => Blossom,
+                            Realm::Orchard => Starleaf,
+                            Realm::Hollow if q.is_multiple_of(4) => Coral,
+                            Realm::Hollow => Cap,
+                        };
+                        species.insert(k as u8);
+                        assert_eq!(
+                            &leaf.dye[..3],
+                            &Wash::column(p.x, p.y, SEED).colour(k, true)
+                        );
+                        assert_eq!(leaf.skirt[0] as u8, tile(k, true));
+                        assert_eq!(leaf.skirt[1] as u8, tile(k, false));
+                    }
+                }
+            }
+        }
+        assert_eq!(species.len(), 6);
+    }
     fn identical(a: &Print, b: &Print) {
         assert_eq!(a.chart, b.chart);
         assert_eq!(a.cuts, b.cuts);
@@ -846,13 +921,32 @@ mod tests {
         for p in &map.columns {
             let [x, z, lo, hi] = p.local.map(i32::from);
             assert!((BASE..=TOP).contains(&lo) && lo <= hi && hi <= TOP);
+            let w = i32::from(p.dye[3] & 31);
+            if p.dye[3] & CLASS == LEAF {
+                // All four sides use local.z; two repeated skirt entries
+                // now hold the two authored atlas layers, not Y values.
+                let [cap, wall, north, south] = p.skirt;
+                let k = crate::catalogue::ALL[wall as u8 as usize];
+                assert!(matches!(
+                    k,
+                    Kind::Needles
+                        | Kind::Leaves
+                        | Kind::Blossom
+                        | Kind::Cap
+                        | Kind::Coral
+                        | Kind::Starleaf
+                ));
+                assert_eq!(cap as u8, crate::tiles::tile(k, true));
+                assert_eq!([i32::from(north), i32::from(south)], [lo, lo]);
+                assert_eq!(w % 2, 1);
+                continue;
+            }
             assert!(
                 p.skirt
                     .iter()
                     .all(|&y| i32::from(y) >= lo && i32::from(y) <= hi)
             );
-            let w = i32::from(p.dye[3] & 31);
-            if p.dye[3] & LEAF != 0 || w == 1 {
+            if w == 1 {
                 continue;
             }
             assert!(matches!(w, 2 | 4 | 8 | 16));
@@ -860,7 +954,16 @@ mod tests {
             widths[w as usize] = true;
             let plot = map.chart.sample(x + w / 2, z + w / 2);
             assert_eq!(hi, plot.top);
-            assert_eq!(p.dye[3] & WET != 0, plot.material == Kind::Tide);
+            assert_eq!(p.dye[3] & CLASS == WET, plot.material == Kind::Tide);
+            assert_eq!(
+                p.dye[3] & CLASS == TURF,
+                matches!(plot.material, Kind::Turf | Kind::Sward)
+            );
+            if p.dye[3] & CLASS == TURF {
+                assert_eq!(p.dye[0], crate::tiles::tile(plot.material, true));
+                assert_eq!(p.dye[1], crate::tiles::tile(plot.material, false));
+                assert!(p.dye[2] <= 90);
+            }
             for dz in (0..w).step_by(2) {
                 for dx in (0..w).step_by(2) {
                     let ix = index(x + dx, z + dz);
@@ -891,7 +994,7 @@ mod tests {
         assert!(
             cells
                 .iter()
-                .any(|c| c.dye[3] & CEILING != 0 && i32::from(c.local[3]) == TOP)
+                .any(|c| c.dye[3] & CLASS == CEILING && i32::from(c.local[3]) == TOP)
         );
         chart.realm = Realm::Orchard;
         cells.clear();
@@ -899,9 +1002,13 @@ mod tests {
         assert!(
             cells
                 .iter()
-                .any(|c| i32::from(c.local[2]) > BASE && c.dye[3] & LEAF == 0)
+                .any(|c| i32::from(c.local[2]) > BASE && c.dye[3] & CLASS != LEAF)
         );
-        assert!(cells.iter().all(|c| c.dye[3] & (WET | CEILING) == 0));
+        assert!(
+            cells
+                .iter()
+                .all(|c| !matches!(c.dye[3] & CLASS, WET | CEILING))
+        );
         for v in cells.iter().filter(|v| v.dye[3] == 2) {
             let [x, z, lo, hi] = v.local.map(i32::from);
             let plot = chart.sample(x + 1, z + 1);
