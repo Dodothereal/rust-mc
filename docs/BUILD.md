@@ -35,7 +35,8 @@ python3 tools/probe-import.py "$app"
 ```
 
 - **Kit** starts with empty hands, harvests stock, makes timber, a bench and tools, equips clothing, deposits in a coffer, walks to the Tideworks, salvages a floorboard and fits it back. The two versions run the same controls. The review additionally renders key frames.
-- **Long passage** plays the three shores with simulation input. The skiff photograph in the README is from that route. The remaining README photographs are from the Kit route.
+- **Long passage** plays the three shores with simulation input. The skiff photograph in the README is from that route.
+- **Workshop flight** supplies the ridge photograph at tick 548 (`flight-0548.png`). The bench, lantern cut, pack and Tideworks photographs come from the Kit route.
 - **Shore** exercises both flooded and undermined terrain around a courier and the save/reopen path. **Quarry** sets up isolated sand and water arrangements for close observation. These are engineering fixtures, not a continuous human walkthrough.
 - **Wilds** sets up eight individual encounters on generated terrain. See [field notes](WILDS.md) for what is staged. **Folio** tests items and recipes with fixture supplies. The import probe uses a fresh temporary home on macOS. Leave the system temporary directory or a private scratch path outside the named game data directories. This also applies to an explicit TMPDIR or Windows TEMP override.
 
@@ -54,7 +55,11 @@ CAIRNCURRENT_VISTA_DIR=captures/vista cargo test --release --frozen render::vist
 
 The wall crosses the x=15/16 chunk boundary. Its counter, grips and belt contain nine positions, including adjoining slate faces. Set `CAIRNCURRENT_SCAN=1` on a wall test to retain the raw camera pan. The separate straight walk records a level runway, not rough ground. The enamel test compares drawn controls with real pointer hits at multiple drawable sizes, including 600 × 350 and 640 × 380.
 
-The canopy check replays the instrumented flight controls to ticks **548** and **1427** and requires both eye coordinates to agree with the signed route within two millimetres. It fills an immediate walking disc to prevent unpaced simulation from outrunning terrain. The resulting reference images show the same view at four settled mesh footprints (**18, 14, 10, 6**). It reads each twice and restores the 18-chunk picture. These isolated world renders omit the UI and player model. They are **not** benchmarks.
+The canopy check replays the instrumented flight controls to ticks **548** and **1427**. Set `CAIRNCURRENT_EXTENDED_GLADES=1` for two more stops, **881** and **1201**. The eye coordinates must agree with the signed route within two millimetres. It fills an immediate walking disc to prevent unpaced simulation from outrunning terrain. The resulting reference images show the same view at four settled mesh footprints (**18, 14, 10, 6**). It reads each twice and restores the 18-chunk picture. These isolated world renders omit the UI and player model. They are **not** benchmarks.
+
+To examine silhouettes, repeat just `render::vistas_tests::crown_handoff` in a fresh folder with `CAIRNCURRENT_CROWN_MASK=1`. Its diagnostic shader marks which pixels belong to foliage and which came from each rendering level. Compare the simplified and full crowns at the same camera pose, not patches of similar colour in two unrelated views. This switch is for the test executable only.
+
+The `bearing_equivalence` hardware test forces the normal path, the compact index path and a full restoration for 64 eyes, light directions and weather settings. It rebuilds the shadow map before every shaded readback. The 128 byte comparisons include a long-running world and a remote coordinate. The resident filter holds at most one byte per four terrain vertices plus six counters and bookkeeping. It rewrites a single index buffer without sorting the triangles. Its shared upload scratch holds at most 98,304 indices. Patches too large for 16-bit indices retain their complete draw.
 
 For the paused-scenes test, use a fresh output folder. It compares retained GPU pixels and hit rectangles with a forced redraw, including resize, held-object, rain, interface, camera and terrain changes.
 
@@ -81,7 +86,7 @@ For a **separate** diagnostic, a test build can request render-pass timestamps o
 CAIRNCURRENT_PASS_DIR=captures/probe cargo test --release --frozen render::pass_probe::costs_over_same_seams -- --ignored --test-threads=1
 ```
 
-GPU clocks can overlap on a tiled chip. Completion-to-completion intervals help localize a stall; do not sum them, compare them directly with presentation intervals or treat instrumented values as ordinary build timings. Normal player builds do not enable timestamp queries.
+The diagnostic splits the terrain encoder into near geometry (including actors), far survey, and sky (including any rain), preserving depth and color between them. The real game keeps these in a single pass. Extra store/load work and synchronization in this diagnostic can affect these measurements. GPU clocks can overlap on a tiled chip. Completion-to-completion intervals help localize a stall; do not sum them, compare them directly with presentation intervals or treat instrumented values as ordinary build timings. Normal player builds do not enable timestamp queries.
 
 ## Distribution
 

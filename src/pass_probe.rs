@@ -5,7 +5,7 @@ use super::*;
 use anyhow::ensure;
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
-const N: usize = 6;
+const N: usize = 8;
 const STEP: u64 = QUERY_RESOLVE_BUFFER_ALIGNMENT;
 const BYTES: u64 = N as u64 * STEP;
 type Stages = [[u64; 2]; N];
@@ -61,6 +61,27 @@ impl Trace {
             beginning_of_pass_write_index: Some(2 * p),
             end_of_pass_write_index: Some(2 * p + 1),
         }
+    }
+    // Apple GPUs commonly support pass boundaries but not an arbitrary timestamp
+    // inside one pass. Split only in this test, retaining the exact color/depth
+    // targets and draw order. The extra store/load cost is diagnostic overhead.
+    pub fn resume<'a>(
+        &self,
+        enc: &'a mut CommandEncoder,
+        rgb: &TextureView,
+        z: &TextureView,
+        index: u32,
+        label: &'static str,
+    ) -> RenderPass<'a> {
+        let mut attachment = depth(z).unwrap();
+        attachment.depth_ops.as_mut().unwrap().load = LoadOp::Load;
+        enc.begin_render_pass(&RenderPassDescriptor {
+            label: Some(label),
+            timestamp_writes: Some(self.markers(index)),
+            color_attachments: &[colour(rgb, LoadOp::Load)],
+            depth_stencil_attachment: Some(attachment),
+            ..Default::default()
+        })
     }
     pub fn resolve(&self, e: &mut CommandEncoder) {
         for i in 0..N as u32 {
@@ -120,7 +141,9 @@ fn costs_over_same_seams() -> Result<()> {
         data.len()
     );
     let mut tab = String::from("tick");
-    let labels = ["shadow", "terrain", "water", "air", "grip", "present"];
+    let labels = [
+        "shadow", "near", "water", "air", "grip", "present", "far", "sky",
+    ];
     for name in labels {
         write!(tab, "\t{name}_begin_ns\t{name}_end_ns")?;
     }
@@ -150,7 +173,7 @@ fn costs_over_same_seams() -> Result<()> {
                 spans[n * 95 / 100]
             );
         }
-        if i == 1 || i == 5 {
+        if matches!(i, 1 | 5 | 6 | 7) {
             ensure!(n > 1120, "invalid timestamps for {label}");
         }
     }

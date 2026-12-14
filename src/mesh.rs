@@ -53,6 +53,22 @@ pub struct Vertex {
     colour: [u8; 4], // tinted albedo × ambient occlusion, local glow
 }
 impl Vertex {
+    // All low plants, even the ones with axial lighting normals, are
+    // double-sided and must survive the broad visibility filter.
+    pub(crate) fn sided(&self) -> Option<usize> {
+        if self.tex[3] & GRASS != 0 {
+            return None;
+        }
+        match self.norm {
+            [127, 0, 0, _] => Some(0),
+            [-127, 0, 0, _] => Some(1),
+            [0, 127, 0, _] => Some(2),
+            [0, -127, 0, _] => Some(3),
+            [0, 0, 127, _] => Some(4),
+            [0, 0, -127, _] => Some(5),
+            _ => None,
+        }
+    }
     #[cfg(test)]
     pub(crate) fn coordinates(&self) -> [f32; 3] {
         self.pos

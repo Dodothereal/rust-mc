@@ -16,6 +16,37 @@ use std::io::Write;
 use std::path::PathBuf;
 
 pub(super) fn surface(wgsl: &'static str) -> Cow<'static, str> {
+    if std::env::var_os("CAIRNCURRENT_CROWN_MASK").is_some() {
+        // Test-only classification. Keep wind, coverage, depth and the near
+        // cutout. Red=leaf, green=near and blue=survey; water and sky=black.
+        let mut study = wgsl.to_owned();
+        for (src, dst) in [
+            (
+                "return vec4f(sky_colour(dir)+gallery_beam(dir,240.),1.);",
+                "return vec4f(0.,0.,0.,1.);",
+            ),
+            (
+                "return vec4f(fog(c,i.world),1.);",
+                "return vec4f(select(0.,1.,leaf),0.,1.,1.);",
+            ),
+            (
+                "return vec4f(fog(lit,f.world),1.);",
+                "return vec4f(select(0.,1.,(f.flags.y&16u)!=0u),1.,0.,1.);",
+            ),
+            (
+                "return vec4f(fog(result,p),1.);",
+                "return vec4f(0.,0.,0.,1.);",
+            ),
+            (
+                "var c=reads(uv);",
+                "var c=reads(uv); if g.viewport.x>0. {return vec4f(c,1.);}",
+            ),
+        ] {
+            assert_eq!(study.matches(src).count(), 1);
+            study = study.replace(src, dst);
+        }
+        return Cow::Owned(study);
+    }
     if std::env::var_os("CAIRNCURRENT_ALBEDO").is_none() {
         return Cow::Borrowed(wgsl);
     }

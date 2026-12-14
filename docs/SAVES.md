@@ -1,6 +1,6 @@
 # Chart and save compatibility
 
-**Playtests 16 and 17 share the same four shelves.** Both read and write **format 16** inside **Cairncurrent**. Quit both games, copy the complete folder to a separate backup and keep both downloads in separate locations. Launch only one copy at a time. There is no import step from 16 to 17. Progress saved in one build changes the files seen by the other. To restore the exact earlier state, close the game and use your backup.
+**Playtests 16, 17 and 18 share the same four shelves.** All three read and write **format 16** inside **Cairncurrent**. Close the game, copy the complete folder to a separate backup and keep each download in a separate location. Run only one version at a time. There’s no import step between these versions. Progress saved in one build changes what the others see. To restore an earlier state, close the game and use your backup.
 
 For files from Playtest 15.1 or earlier, use the one-file procedure below. Rust MC does not search old folders or migrate files at launch.
 

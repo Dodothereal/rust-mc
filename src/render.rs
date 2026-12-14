@@ -1,5 +1,7 @@
 //! Native Metal / Vulkan / DX12 renderer. One renderer and exactly the same
 //! pipelines serve both desktop presentation and the repeatable film runner.
+#[path = "bearing.rs"]
+mod bearing;
 #[cfg(test)]
 #[path = "dry_room.rs"]
 mod dry_room;
@@ -165,7 +167,7 @@ impl GpuMesh {
             device.create_buffer_init(&util::BufferInitDescriptor {
                 label: Some("quad indices"),
                 contents: bytes,
-                usage: BufferUsages::INDEX,
+                usage: BufferUsages::INDEX | BufferUsages::COPY_DST,
             })
         };
         let (i, format) = if m.vertices.len() <= usize::from(u16::MAX) + 1 {
@@ -227,6 +229,7 @@ impl GpuMesh {
 }
 struct Resident {
     ground: Option<GpuMesh>,
+    bearing: bearing::Bearing,
     water: Option<GpuMesh>,
     glass: Option<GpuMesh>,
     center: Vec3,
@@ -244,6 +247,7 @@ impl Resident {
         );
         Self {
             ground: (!m.ground.indices.is_empty()).then(|| GpuMesh::bind(gpu, &m.ground)),
+            bearing: bearing::Bearing::from(&m.ground),
             water: (!m.water.indices.is_empty()).then(|| GpuMesh::bind(gpu, &m.water)),
             glass: (!m.glass.indices.is_empty()).then(|| GpuMesh::bind(gpu, &m.glass)),
             center,
@@ -489,6 +493,9 @@ pub struct Renderer {
     #[cfg(test)]
     mute_shafts: bool,
     #[cfg(test)]
+    whole_patches: bool,
+    face_order: Vec<u16>,
+    #[cfg(test)]
     relief_cutoff: Option<f32>,
     pipes: Pipelines,
     ubo: Buffer,
@@ -718,6 +725,9 @@ impl Renderer {
                 vistas,
                 #[cfg(test)]
                 mute_shafts: false,
+                #[cfg(test)]
+                whole_patches: false,
+                face_order: Vec::new(),
                 #[cfg(test)]
                 relief_cutoff: None,
                 pipes,
@@ -973,21 +983,46 @@ impl Renderer {
         self.hand.upload(&self.gpu, &self.queue, hand);
         self.queue
             .write_buffer(&self.ubo, 0, bytemuck::bytes_of(&frame));
-        let camera = frustum(clip);
-        let mut seen: Vec<_> = self
-            .patches
-            .values()
-            .filter(|p| p.visible(&camera, v.origin))
-            .collect();
-        seen.sort_unstable_by(|a, b| {
-            a.center
-                .distance_squared(v.eye)
-                .total_cmp(&b.center.distance_squared(v.eye))
-        });
         self.draw_calls = 0;
         self.triangles = 0;
+        let camera = frustum(clip);
+        let lamp = frustum(self.last_light);
+        let active = (0.0..=1.0).contains(&v.storm) && v.time.abs() <= 32768.;
+        #[cfg(test)]
+        let active = active && !self.whole_patches;
+        let shade = bearing::Bearing::hidden(self.last_sun, Vec3::ZERO, 0.005);
+        let mut seen = Vec::new();
+        let mut casters = Vec::new();
+        for p in self.patches.values_mut() {
+            let lit = v.quality > 0 && p.visible(&lamp, v.origin);
+            let visible = p.visible(&camera, v.origin);
+            if !(visible || lit && recast) {
+                continue;
+            }
+            if let Some(ref mut ground) = p.ground {
+                let hide = if !active {
+                    0
+                } else if visible {
+                    let eye = v.local_eye() - (p.center - v.origin);
+                    bearing::Bearing::hidden(eye, p.extent, 0.25)
+                } else {
+                    63
+                };
+                p.bearing.update(
+                    &self.queue,
+                    ground,
+                    if lit { hide & shade } else { hide },
+                    &mut self.face_order,
+                );
+            }
+            if visible {
+                seen.push(&*p);
+            }
+            if lit && recast {
+                casters.push(&*p);
+            }
+        }
         if recast {
-            let lamp = frustum(self.last_light);
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("sun occluders"),
                 #[cfg(test)]
@@ -998,12 +1033,17 @@ impl Renderer {
             });
             r.set_bind_group(0, &self.uniform, &[]);
             r.set_pipeline(&self.pipes.shadow);
-            for patch in self.patches.values().filter(|p| p.visible(&lamp, v.origin)) {
+            for patch in casters {
                 if let Some(ref mesh) = patch.ground {
                     mesh.draw(&mut r, patch.instance(v.origin))
                 }
             }
         }
+        seen.sort_unstable_by(|a, b| {
+            a.center
+                .distance_squared(v.eye)
+                .total_cmp(&b.center.distance_squared(v.eye))
+        });
         {
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("terrain"),
@@ -1019,15 +1059,28 @@ impl Renderer {
             for p in &seen {
                 if let Some(ref mesh) = p.ground {
                     mesh.draw(&mut r, p.instance(v.origin));
-                    self.draw_calls += 1;
                     self.triangles += mesh.count as usize / 3;
+                    self.draw_calls += 1;
                 }
             }
             self.actors.draw(&mut r, 0);
+            #[cfg(test)]
+            if let Some(t) = self.trace.as_ref() {
+                drop(r);
+                r = t.resume(&mut enc, &s.scene.view, &s.depth.view, 6, "far survey");
+                r.set_bind_group(0, &self.uniform, &[]);
+                r.set_bind_group(1, &self.light, &[]);
+            }
             r.set_pipeline(&self.pipes.field);
             let (calls, tris) = self.vistas.draw(&mut r, v, clip, world.center, &frame.full);
             self.draw_calls += calls;
             self.triangles += tris;
+            #[cfg(test)]
+            if let Some(t) = self.trace.as_ref() {
+                drop(r);
+                r = t.resume(&mut enc, &s.scene.view, &s.depth.view, 7, "sky");
+                r.set_bind_group(0, &self.uniform, &[]);
+            }
             r.set_pipeline(&self.pipes.sky);
             r.set_bind_group(1, &self.light, &[]);
             r.draw(0..3, 0..1);

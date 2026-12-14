@@ -579,7 +579,7 @@ fn held_materials() -> Result<()> {
     Ok(())
 }
 
-/// Two formerly conspicuous colour seams. Keep the actual motion trace,
+/// Two former colour seams and optional held-out views. Keep the motion trace,
 /// including its turn, eyepoint, wind and solar angle. Freeze at each stop
 /// and remove one ring at a time *only* for the synthetic matched-camera
 /// control, leaving the full-detail and fully simulated game unchanged.
@@ -594,6 +594,7 @@ fn crown_handoff() -> Result<()> {
     c.advance_hits();
     let mut receipt = String::new();
     let mut at = None;
+    let more = std::env::var_os("CAIRNCURRENT_EXTENDED_GLADES").is_some();
     for tick in 0..=1427 {
         proof::traverse_step(&mut c, tick)?;
         // This is an unpaced pose comparison, not a streaming benchmark.
@@ -607,6 +608,8 @@ fn crown_handoff() -> Result<()> {
         let expected = match tick {
             548 => Vec3::new(-6.855, 71.450, -62.334),
             1427 => Vec3::new(156.445, 71.450, -281.302),
+            881 if more => Vec3::new(0.95125, 71.4501, -177.00574),
+            1201 if more => Vec3::new(108.3741, 71.4501, -224.20073),
             _ => continue,
         };
         let v = c.g.view();
@@ -683,5 +686,103 @@ fn crown_handoff() -> Result<()> {
         anyhow::ensure!(first == full, "non-deterministic restored shoreline");
     }
     fs::write(dir.join("handoff.txt"), receipt)?;
+    Ok(())
+}
+
+// Exercise the same frozen eyes independently with full, compact then
+// restored indices. Re-render the shadow map each time as well, so a warm
+// depth texture cannot hide a missing occluder. Include an active storm,
+// rain, opposite horizons, far offsets, a portal pair and the long-time
+// fallback. These are deliberately 3-D comparisons without a HUD.
+#[test]
+#[ignore = "read back both index paths on the local graphics adapter"]
+fn bearing_equivalence() -> Result<()> {
+    let dir = directory()?;
+    let mut c = proof::memory(1280, 720)?;
+    c.advance_hits();
+    let t = c.r.picture();
+    let mut report = String::new();
+    let mut comparisons = 0;
+    for (realm, x, z, y) in [
+        (Realm::Sound, 0, 0, 17.64),
+        (Realm::Hollow, -6, 3, 24.7),
+        (Realm::Orchard, 4, -5, 32.7),
+        (Realm::Sound, -174019, 155105, 25.7),
+    ] {
+        let k = glam::ivec2(x, z);
+        let mut w = World::charted(
+            SEED,
+            realm,
+            k,
+            8,
+            Default::default(),
+            crate::chart_house::generation(SEED),
+        );
+        w.epoch = c.r.epoch.wrapping_add(1);
+        w.fill(8);
+        c.r.synchronize(&mut w, true);
+        let center = vec3((SIDE * x) as f32, y, (SIDE * z) as f32);
+        for lane in 0..16 {
+            let d = lane as f32 / 16. * std::f32::consts::TAU;
+            let eye = center
+                + vec3(
+                    5.5 + d.cos() * 7.,
+                    [0., 34., -6., 15.][lane % 4],
+                    5.5 + d.sin() * 7.,
+                );
+            let mut v = camera(
+                eye,
+                vec3(d.cos(), [0.2, -0.8, 0.65, -0.14][lane % 4], d.sin()),
+                (lane as f32 + 0.07) / 16.,
+            );
+            v.quality = [0, 2, 1, 3][(lane + lane / 4) % 4];
+            v.storm = [0., 0.35, 1., 1.][(lane + lane / 3) % 4];
+            v.time = match lane {
+                13 => 32768.,
+                14 => 32769.,
+                _ => 1.31 + lane as f32 * 0.194,
+            };
+            v.slide(vec3(-0.049, 0., 0.035));
+            let mut ref_pixels = Vec::new();
+            let mut sizes = [0; 3];
+            for (step, whole) in [true, false, true].into_iter().enumerate() {
+                c.r.last_sun = Vec3::ZERO;
+                c.r.still.invalidate();
+                c.r.whole_patches = whole;
+                let image = bare(&mut c.r, &mut w, v, &t)?;
+                sizes[step] = c.r.triangles;
+                if step == 0 {
+                    ref_pixels = image;
+                } else {
+                    let diffs = ref_pixels
+                        .iter()
+                        .zip(&image)
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    anyhow::ensure!(
+                        diffs == 0 && ref_pixels.len() == image.len(),
+                        "indices change pixels at {realm:?} {k} lane {lane} step {step}: {diffs} channels"
+                    );
+                    comparisons += 1;
+                }
+            }
+            anyhow::ensure!(
+                sizes[0] == sizes[2] && sizes[0] >= sizes[1],
+                "index restoration: {sizes:?}"
+            );
+            if lane == 14 {
+                assert_eq!(sizes[0], sizes[1]);
+            }
+            if lane == 1 && realm == Realm::Sound {
+                assert!(sizes[0] > sizes[1]);
+            }
+            report += &format!(
+                "{realm:?} {x} {z} {lane} {} {} {}\n",
+                sizes[0], sizes[1], sizes[2]
+            );
+        }
+    }
+    assert_eq!(comparisons, 128);
+    fs::write(dir.join("order.txt"), report)?;
     Ok(())
 }

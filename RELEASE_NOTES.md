@@ -1,19 +1,20 @@
-# Rust MC · Playtest 17
+# Rust MC · Playtest 18
 
-## Across the canopy
+## Along the cedar ridge
 
-Walk the tree line behind the Prism Baths. The far cedars used to turn blue-green as the detailed forest gave way to a simplified survey. Their crowded crowns now carry the painted leaf plates and local tint from the forest floor. You can still spot the transition in the shape of the branches. Try flying in Workshop for a better view: press **V** if you’re not already flying, rise with **Space** and fly north from the pier.
+Choose **Workshop** on the first shore. Press **V** if you’re not already flying, hold **Space** to rise above the pier and head north. Watch the tall cedars on either side of the Prism Baths. You should be able to follow a treetop as it heads into the distance without seeing it turn into a stack of fat, even tiers.
 
-## Changes
+The inner survey now samples each tree’s actual seed, root, species and height. Cedar shoulders and the tips of broadleaf branches follow the same growth pattern as the full tree. Each simplified crown still uses a few painted volumes, not a second copy of the playable forest. At the most distant levels, trees still stand in groups. Small silhouette changes remain possible as a new area loads.
 
-- A paused pack, open coffer or pause menu no longer needs a new 3D render for every mouse movement. The pointer, gear preview, contrast pass and interface still update. A moved camera, changed lighting, new mesh, wind, rain, actor or held-item pose invalidates the old surface. Active play always draws a new frame.
-- Light passes through water without a separate full-resolution texture copy interrupting the drawing sequence. The same source texels still feed the water and transparent geometry at the same resolution. Simplified scenery extends to the same 100-chunk radius; 6–18 chunks remain available for local detail.
-- Hover over either timber in the stone pick pattern at a workbench. Its label clears the crafting arrow and the entire result, including at a 640 × 380 drawable. The personal crafting wells get the same protection.
-- This is a rendering and interface update. It does not change player movement, crafting costs, sand and water rules, the courier’s dry-footing checks or the save format.
+## What happens behind you
+
+The renderer keeps the order of every terrain face that could reach the camera or cast a shadow. It skips work on the backs of larger rock, timber and foliage patches when a whole direction faces away. The decision leaves room for leaves moving in a storm. Flowers and other two-sided ground cover stay in the draw. Water, glass and the player’s hand keep their own passes.
+
+This change doesn’t lower the resolution, move the horizon closer or turn off effects. The main terrain generator, ground cover, controls, recipes and save format are unchanged. [Build notes and comparison tests](docs/BUILD.md) describe how to check the tradeoff on your system.
 
 ## Existing worlds
 
-**Playtest 16 and 17 open the same charts.** Close both games and back up your **Cairncurrent** folder before switching. Do not copy version 16 into the importer or leave both versions running. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
+**Playtests 16, 17 and 18 open the same charts.** Close the game and back up your **Cairncurrent** folder before switching. Only run one version at a time. There’s no import step for those three versions. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
 
 ## What the two packages mean
 
