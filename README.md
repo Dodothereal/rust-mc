@@ -6,7 +6,7 @@ A voxel survival game set on three shores of the same tide. Sail the Sound, rais
 
 **Follow the lamps east.** There's a working mill beyond the ridge. Take a piece of the parquet up, put it in storage, close the pack, then aim at the next board and press **U**. The salvage jumps back into your hand. Mend the floor, leave it open to the sea, or carry the timber home. The shore remembers.
 
-[Paired downloads](../../releases) · [First workbench](#one-log-four-timber) · [Field guide](docs/FIELD_GUIDE.md) · [Build and test](docs/BUILD.md)
+[Playtest 17 source ZIP](Rust-MC-v0.1.0-playtest.17-source.zip) · [First workbench](#one-log-four-timber) · [Field guide](docs/FIELD_GUIDE.md) · [Build and test](docs/BUILD.md)
 
 ## Two ways in
 
@@ -57,16 +57,9 @@ In Workshop, press **V** if you’re not already flying, then hold **Space** to 
 | Tab · arrows · Enter · Space | Change groups · move · primary · secondary |
 | Click outside | Drop the carried stack into the world. Right click drops just one. |
 
-## Install
+## Downloads and platform status
 
-Choose **one ZIP** from the same paired release. Extract it into an empty folder. Keep the included notices.
-
-| Platform | Open | Status |
-| --- | --- | --- |
-| Apple silicon Mac | `Rust MC.app` | Development signature. Not notarized. |
-| Windows x64 on Intel or AMD | `Rust MC.exe` | Unsigned. Cross-built; a native Windows playthrough is not verified. |
-
-Check the release notes and SHA-256 for the file you downloaded. Do not disable your system’s security checks. The two builds share the same game sources, materials, controls, sound generator and disk format. Renderer, audio driver, signatures and display performance are platform-specific.
+Playtest 17 is available here as source. There are no public macOS or Windows executable downloads yet. Use [Build from source](#build-from-source), or check [Releases](../../releases) for future paired downloads.
 
 **Coming from Playtest 16?** Both versions open the same **Cairncurrent** worlds. Quit both games and back up the data folder before switching. For older playtests only, copy one voyage into an empty shelf: drop a supported JSON on the title screen and press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
 
