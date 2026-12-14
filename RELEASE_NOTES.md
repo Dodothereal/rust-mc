@@ -1,16 +1,16 @@
-# Rust MC · Playtest 20
+# Rust MC · Playtest 21
 
-## More water in view
+## Keep hold of the light
 
-Launch a skiff with **Controls and suggestions** off. The sail, speed and course stay in the corner, but the three lines of steering instructions no longer cover the water. The compass and the prompt at a reachable light still work. Tap **F2** while moving to bring the controls back. Tap it again to tuck them away.
+Stand beside the ripe bush near the landing with timber or a lantern selected. Right-click the bush or press **F**. Your working hand makes room without dropping its grip or switching off the light. A free second hand reaches out, closes around the stem and tucks the berries away. An occupied hand keeps holding its item.
 
-The launch and folding notices stay short, even when you change the setting mid-message. The optional reminders at the channel and the Cloud Orchard crossing now follow the same switch. **H** still hides the whole HUD.
+A successful pick still puts three berries in the pack and leaves a young plant. A full pack rejects the harvest. The gesture does not grant an extra stack. Empty-hand and berry-in-hand harvesting retain their previous poses.
 
-[Try the route](docs/FIELD_GUIDE.md) · [Replay the first two lights](docs/BUILD.md)
+At some angles the crop readout crosses the fruit briefly as the hand draws back. The status bar can cover part of the final stow. The interface and controls have not changed.
 
 ## Existing worlds
 
-**Playtests 16 through 20 open the same charts.** Close the game and back up your **Cairncurrent** folder before switching. Only run one version at a time. There’s no import step for those versions. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
+**Playtests 16 through 21 open the same charts.** Close the game and back up your **Cairncurrent** folder before switching. Only run one version at a time. There’s no import step for those versions. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
 
 On old charts a floating-point clock could stop advancing after many hours of play. Starting in Playtest 19, periodic saving counts active simulation steps instead. **F5** and normal exit still save. If you switch back to Playtest 18 or earlier, use **F5** and quit normally rather than relying on its automatic timer.
 

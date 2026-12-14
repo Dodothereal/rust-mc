@@ -87,6 +87,14 @@ impl Motion {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
+    /// A harvest credits the pack, not necessarily the selected pocket.
+    /// Let a free hand gather it without unequipping the working item or its light.
+    pub(crate) fn gathering(&self, active: Kind) -> Option<f32> {
+        match self.cue {
+            Some((Gesture::Collect, Berry, t)) if !matches!(active, Air | Berry) => Some(t),
+            _ => None,
+        }
+    }
     pub fn model(&self, active: Kind) -> Kind {
         if let Some(k) = self.strike {
             return k;
@@ -95,6 +103,7 @@ impl Motion {
             return match g {
                 Gesture::Reach => Air,
                 Gesture::Present | Gesture::Pour if u >= 0.43 && active != k => Air,
+                Gesture::Collect if self.gathering(active).is_some() => active,
                 Gesture::Collect if u <= 0.4 => Air,
                 Gesture::Eat if u >= 0.74 && active != k => Air,
                 _ => k,

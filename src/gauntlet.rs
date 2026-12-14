@@ -30,6 +30,14 @@ pub(super) fn gesture(g: &Game, mut arm: Rig) -> Rig {
         return arm;
     };
     let wave = |a: f32, b: f32| smooth(t / a) * (1. - smooth((t - b) / (1. - b)));
+    if g.motion.gathering(g.pack.active().kind).is_some() {
+        // Make space without changing the item's transform relative to the palm.
+        let yield_to_left = wave(0.37, 0.48);
+        arm.grip += vec3(0.040, -0.036, -0.024) * yield_to_left;
+        arm.elbow += vec3(0.027, -0.029, 0.) * yield_to_left;
+        arm.rot *= Quat::from_rotation_z(-0.104 * yield_to_left);
+        return arm;
+    }
     let (to, twist, rise) = match kind {
         Gesture::Present | Gesture::Pour => {
             let drop = if kind == Gesture::Pour { 0.037 } else { 0. };
@@ -92,6 +100,9 @@ pub(super) fn palm(m: &mut Joint<'_>, g: &Game, k: Kind) {
     } else {
         fist
     };
+    glove(m, k, grip);
+}
+fn glove(m: &mut Joint<'_>, k: Kind, grip: f32) {
     // The saddle above the wrist and the two edges of the leather glove.
     m.part(vec3(0.014, -0.012, 0.045), vec3(0.146, 0.139, 0.095), BASE);
     m.part(
@@ -275,14 +286,58 @@ pub(super) fn held(out: &mut Geometry, g: &Game, arm: &Rig, k: Kind, working: bo
                     smooth((u - 0.26) / 0.1) + smooth((u - 0.46) / 0.1) + smooth((u - 0.66) / 0.1);
                 scale *= 1. - bite * 0.192 * (1. - smooth((u - 0.78) / 0.22));
             }
-            Gesture::Collect => {
+            Gesture::Collect if k == Berry => {
                 scale *= smooth((u - 0.35) / 0.14);
             }
-            Gesture::Reach => {}
+            Gesture::Collect | Gesture::Reach => {}
         }
     }
     artifact(out, k, at, q, scale, GHOST);
 }
+/// Reach open, close around the three-fruit stem, turn it toward the light,
+/// then stow it below the lens. This is a visual reward, never a second stack.
+pub(super) fn pluck(out: &mut Geometry, g: &Game, aspect: f32, t: f32) {
+    let reach = smooth(t / 0.34);
+    let take = smooth((t - 0.31) / 0.16);
+    let pull = smooth((t - 0.42) / 0.24);
+    let stow = smooth((t - 0.65) / 0.31);
+    let spread = aspect.clamp(1.05, 3.35);
+    let pocket = vec3((0.22 * spread).clamp(0.29, 0.45), -0.62, -0.66);
+    let grasp =
+        Quat::from_rotation_y(0.27) * Quat::from_rotation_z(0.49) * Quat::from_rotation_x(-0.52);
+    let rig = Rig {
+        grip: pocket
+            .lerp(vec3(0.154, -0.139, -0.911), reach)
+            .lerp(vec3(0.243, -0.202, -0.702), pull)
+            .lerp(pocket, stow),
+        elbow: vec3(0.334 * spread, -0.465, -0.306)
+            .lerp(vec3(0.412, -0.39, -0.375), reach * (1. - stow)),
+        shoulder: vec3(0.315 * spread, -0.46, -0.078),
+        rot: rest(Air).slerp(grasp, reach).slerp(rest(Berry), pull),
+    };
+    let v = out.vertices.len();
+    let i = out.indices.len();
+    sleeve(out, &rig, g, false);
+    let mut hand = Joint {
+        g: out,
+        p: rig.grip,
+        q: rig.rot,
+        s: 0.91,
+        flags: GHOST,
+    };
+    glove(&mut hand, Berry, 0.58 + 0.42 * take);
+    if take > 0. {
+        let stem = rig.grip + rig.rot * SOCKET;
+        artifact(out, Berry, stem, rig.rot, SIZE * take, GHOST);
+    }
+    out.mirror_wrist(v, i);
+    out.tuck_below(
+        v,
+        crate::render::rig_lens(aspect),
+        1.30 * reach * (1. - stow) - 0.05,
+    );
+}
+
 pub(super) fn cuff(m: &mut Joint<'_>, g: &Game, length: f32) {
     let d = length.min(0.48);
     // A stitched gusset under two crossed thread lines and a brass buckle.

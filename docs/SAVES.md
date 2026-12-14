@@ -1,6 +1,6 @@
 # Chart and save compatibility
 
-**Playtests 16 through 20 share the same four shelves.** They read and write **format 16** inside **Cairncurrent**. Close the game, copy the complete folder to a separate backup and keep each download in a separate location. Run only one version at a time. There’s no import step between these versions. Progress saved in one build changes what the others see. To restore an earlier state, close the game and use your backup.
+**Playtests 16 through 21 share the same four shelves.** They read and write **format 16** inside **Cairncurrent**. Close the game, copy the complete folder to a separate backup and keep each download in a separate location. Run only one version at a time. There’s no import step between these versions. Progress saved in one build changes what the others see. To restore an earlier state, close the game and use your backup.
 
 Since Playtest 19, the game schedules a periodic write after 4,200 active simulation steps (about 35 seconds). Pausing does not consume that interval. Opening an old world, manually saving or restarting begins a fresh interval. Earlier builds could miss automatic writes on older charts. Use **F5** and quit normally before switching builds. No timer can recover changes already lost in an earlier session.
 

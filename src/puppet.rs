@@ -1260,8 +1260,15 @@ fn sleeve(out: &mut Geometry, rig: &Rig, g: &Game, right: bool) {
 /// The supporting hand is not a second mining tool. It swings out of phase
 /// with the working wrist and never borrows its eat, strike or reel cues.
 fn supporting(out: &mut Geometry, g: &Game, aspect: f32) {
-    let k = g.support.model(g.pack.gear[crate::wardrobe::LEFT].kind);
+    let spare = g.pack.gear[crate::wardrobe::LEFT];
+    let k = g.support.model(spare.kind);
     if k == Air {
+        if spare.empty()
+            && g.support.swap_distance().is_none()
+            && let Some(t) = g.motion.gathering(g.pack.active().kind)
+        {
+            gauntlet::pluck(out, g, aspect, t);
+        }
         return;
     }
     let v = out.vertices.len();

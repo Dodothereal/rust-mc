@@ -6,7 +6,7 @@ A voxel survival game set on three shores of the same tide. Sail the Sound, rais
 
 **Follow the lamps east.** There's a working mill beyond the ridge. Take a piece of the parquet up, put it in storage, close the pack, then aim at the next board and press **U**. The salvage jumps back into your hand. Mend the floor, leave it open to the sea, or carry the timber home. The shore remembers.
 
-**Playtest 20 · source only** · [First workbench](#one-log-four-timber) · [Field guide](docs/FIELD_GUIDE.md) · [Build and test](docs/BUILD.md)
+**Playtest 21 · source only** · [First workbench](#one-log-four-timber) · [Field guide](docs/FIELD_GUIDE.md) · [Build and test](docs/BUILD.md)
 
 ## Two ways in
 
@@ -17,6 +17,10 @@ A voxel survival game set on three shores of the same tide. Sail the Sound, rais
 | On the ridge | Crossing by skiff |
 | --- | --- |
 | ![Lanterns marking the east road](images/lantern-cut.png) | ![Homeward passage on a skiff](images/skiff.png) |
+
+## Pick with a free hand
+
+Aim at a ripe roseberry bush and right-click. The timber or lantern in your working hand stays put. If your other hand is free, it reaches for the fruit. The three berries go straight into your pack, not into an extra pocket.
 
 ## Carry the light
 
@@ -65,11 +69,13 @@ In Workshop, press **V** if you’re not already flying and hold **Space** to ri
 | Tab · arrows · Enter · Space | Change groups · move · primary · secondary |
 | Click outside | Drop the carried stack into the world. Right click drops just one. |
 
-## Platform status
+## Downloads and platform status
 
-Paired macOS (Apple silicon) and Windows x64 downloads are pending. [Build from source](#build-from-source) to try Playtest 20. The Windows build was cross-compiled; native Windows launch, graphics, audio and gameplay remain unverified.
+This is the public source snapshot. Paired Apple silicon and Windows x64 downloads are not published. [Build from source](#build-from-source) to try it. Windows x64 has only been cross-built and inspected, not run on Windows.
 
-**Playtests 16–20 share the same Cairncurrent worlds (save format 16).** Quit the game and back up the data folder before switching. For older playtests only, copy one voyage into an empty shelf: drop a supported JSON on the title screen and press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
+Earlier public snapshots: [Playtest 20 source](https://github.com/Dodothereal/rust-mc/tree/5bfe4aeadcc78d9b39d2f971daee95ee3ebbbd0a) · [Playtest 17 source ZIP](Rust-MC-v0.1.0-playtest.17-source.zip).
+
+**Coming from Playtests 16 through 20?** These versions and Playtest 21 open the same **Cairncurrent** worlds. Quit the game and back up the data folder before switching. For older playtests only, copy one voyage into an empty shelf: drop a supported JSON on the title screen and press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
 
 ## Build from source
 
