@@ -118,6 +118,9 @@ impl Client {
     }
     fn save(&mut self) -> bool {
         self.g.pending_save = false;
+        // A failed attempt reports once and rearms the interval too.
+        // Never retry on every paint; explicit save and close still work.
+        self.g.save_steps = 0;
         if let Some(base) = &self.active_base()
             && let Err(e) = save::write(base, &mut self.g)
         {
@@ -301,6 +304,10 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "interval_tests.rs"]
+mod interval_tests;
 
 #[cfg(test)]
 mod modal_detent_checks {

@@ -1,20 +1,26 @@
-# Rust MC · Playtest 18
+# Rust MC · Playtest 19
 
-## Along the cedar ridge
+## Take a lamp underground
 
-Choose **Workshop** on the first shore. Press **V** if you’re not already flying, hold **Space** to rise above the pier and head north. Watch the tall cedars on either side of the Prism Baths. You should be able to follow a treetop as it heads into the distance without seeing it turn into a stack of fat, even tiers.
+In **Workshop**, select the lantern in slot **5**, then switch back to the timber. Watch the walls, not just the object in your hand. The amber light follows your grip and dies away as you lower it. The honey and pool lanterns cast different colours. This is a local light on visible surfaces, not a second shadow map or a change to the permanent light stored in a building.
 
-The inner survey now samples each tree’s actual seed, root, species and height. Cedar shoulders and the tips of broadleaf branches follow the same growth pattern as the full tree. Each simplified crown still uses a few painted volumes, not a second copy of the playable forest. At the most distant levels, trees still stand in groups. Small silhouette changes remain possible as a new area loads.
+The cedar’s end grain and dark bark now belong to the same cut. Copper runs in small seams through slate. The brown lower edge of a grass block continues around its bank. Small raised marks catch the sun at close range and fade before they start to crawl in the distance. The same artwork carries through the world, hand and item strip.
 
-## What happens behind you
+## Look across the water
 
-The renderer keeps the order of every terrain face that could reach the camera or cast a shadow. It skips work on the backs of larger rock, timber and foliage patches when a whole direction faces away. The decision leaves room for leaves moving in a storm. Flowers and other two-sided ground cover stay in the draw. Water, glass and the player’s hand keep their own passes.
+The open sea used to turn into a flat blue strip where the detailed shore gave way to the distant survey. Both sides now share a moving ripple pattern. The edge of the survey is no longer treated as a shallow riverbed by the foam shader. Refraction and the shape of the distant shore still differ between the two levels.
 
-This change doesn’t lower the resolution, move the horizon closer or turn off effects. The main terrain generator, ground cover, controls, recipes and save format are unchanged. [Build notes and comparison tests](docs/BUILD.md) describe how to check the tradeoff on your system.
+## What loads first
+
+New ground in front of you gets a turn before distant scenery that already has a usable mesh. The renderer budgets transfers by both patch count and bytes. A cut, placement or other immediate edit still jumps the queue. The terrain builder skips empty space and completely enclosed stone without changing the saved blocks.
+
+The camera and the sun can use separate compact lists of faces from the same vertex buffer. Neither path reduces resolution, view distance, plants or lighting samples. [Build notes and comparison tests](docs/BUILD.md) explain how to check the tradeoff on your system.
 
 ## Existing worlds
 
-**Playtests 16, 17 and 18 open the same charts.** Close the game and back up your **Cairncurrent** folder before switching. Only run one version at a time. There’s no import step for those three versions. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
+**Playtests 16 through 19 open the same charts.** Close the game and back up your **Cairncurrent** folder before switching. Only run one version at a time. There’s no import step for those versions. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
+
+On old charts a floating-point clock could stop advancing after many hours of play. Periodic saving now counts active simulation steps instead. **F5** and normal exit still save. If you switch back to an older version, use **F5** and quit normally rather than relying on its automatic timer.
 
 ## What the two packages mean
 

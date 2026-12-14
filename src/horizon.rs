@@ -9,8 +9,34 @@ use crate::{
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-const BACKLOG: usize = 20;
-const UPLOADS: usize = 8;
+// Budget work in bytes, not just patches. A valley with a dozen clear
+// patches should not take the same gate as a dozen dense, built-up patches.
+// Keep the original eight-completion floor. The byte limit is soft: the
+// last accepted patch may cross it, and immediate edits never queue behind it.
+const BACKLOG: usize = 32;
+const UPLOADS: usize = 24;
+const GUARANTEED: usize = 8;
+const BYTES: usize = 8 * 1024 * 1024;
+#[derive(Default)]
+struct Freight {
+    count: usize,
+    bytes: usize,
+}
+impl Freight {
+    fn accepted(&mut self, land: &Land) {
+        self.count += 1;
+        self.bytes += [&land.ground, &land.water, &land.glass]
+            .iter()
+            .map(|mesh| {
+                mesh.vertices.len() * std::mem::size_of::<mesh::Vertex>()
+                    + mesh.indices.len() * if mesh.vertices.len() <= 65_536 { 2 } else { 4 }
+            })
+            .sum::<usize>();
+    }
+    fn full(&self) -> bool {
+        self.count >= UPLOADS || (self.count >= GUARANTEED && self.bytes >= BYTES)
+    }
+}
 type Ready = (Neighbourhood, Land);
 pub(crate) struct Horizon {
     pending: HashSet<Key>,
@@ -52,6 +78,8 @@ impl Horizon {
         if view.current(world) {
             Some(land)
         } else {
+            #[cfg(test)]
+            crate::render::delivery::tag(k, "stale");
             if world.chunks.contains_key(&k) {
                 world.dirty.insert(k);
             }
@@ -66,6 +94,8 @@ impl Horizon {
             w.dirty.insert(k);
             return;
         }
+        #[cfg(test)]
+        crate::render::delivery::tag(k, "scheduled");
         let view = Neighbourhood::capture(w, k);
         let tx = self.tx.clone();
         rayon::spawn_fifo(move || {
@@ -73,12 +103,27 @@ impl Horizon {
             let _ = tx.send((view, land));
         });
     }
+    #[cfg(test)]
     pub(crate) fn stream(&mut self, w: &mut World, first: bool, focus: glam::Vec2) -> Vec<Land> {
+        self.stream_nearest(w, first, focus, |_| false)
+    }
+    pub(crate) fn stream_nearest(
+        &mut self,
+        w: &mut World,
+        first: bool,
+        focus: glam::Vec2,
+        covered: impl Fn(Key) -> bool + Copy,
+    ) -> Vec<Land> {
         let mut complete = Vec::with_capacity(UPLOADS + 4);
-        for _ in 0..UPLOADS {
+        let mut freight = Freight::default();
+        for _ in 0..BACKLOG {
             let Ok(reply) = self.rx.try_recv() else { break };
             if let Some(land) = self.accept(w, reply) {
+                freight.accepted(&land);
                 complete.push(land);
+                if freight.full() {
+                    break;
+                }
             }
         }
         // Dirty cells caused by player actions are applied this frame. Bake a
@@ -93,7 +138,7 @@ impl Horizon {
         }
         let room = BACKLOG.saturating_sub(self.pending.len());
         if room != 0 && !w.dirty.is_empty() {
-            for k in w.take_stable(room) {
+            for k in w.take_front(room, covered) {
                 self.begin(w, k);
             }
         }
@@ -109,6 +154,48 @@ mod tests {
     };
     use glam::{IVec2, ivec3};
     use std::time::Duration;
+    #[test]
+    fn plain_and_dense_transfer_limits_are_independent() {
+        for (count, bytes) in [(7, BYTES * 5), (8, BYTES - 1), (23, 1)] {
+            assert!(!Freight { count, bytes }.full());
+        }
+        for (count, bytes) in [(8, BYTES), (23, BYTES + 1), (24, 0)] {
+            assert!(Freight { count, bytes }.full());
+        }
+        let mut w = world();
+        let k = IVec2::ZERO;
+        let mut m = Neighbourhood::capture(&w, k).draw();
+        let mut freight = Freight::default();
+        m.ground.indices = vec![0; 6];
+        m.ground.vertices.truncate(1);
+        m.water = Default::default();
+        m.glass = Default::default();
+        freight.accepted(&m);
+        assert_eq!(freight.bytes, std::mem::size_of::<mesh::Vertex>() + 6 * 2);
+        let full = m.ground.vertices[0];
+        m.ground.vertices.resize(65_536, full);
+        freight.accepted(&m);
+        assert_eq!(
+            freight.bytes,
+            65_537 * std::mem::size_of::<mesh::Vertex>() + 12 * 2
+        );
+        m.ground.vertices.push(full);
+        freight.accepted(&m);
+        assert_eq!(
+            freight.bytes,
+            131_074 * std::mem::size_of::<mesh::Vertex>() + 12 * 2 + 6 * 4
+        );
+        // The large mesh above never enters the GPU. An actual urgent
+        // rebuild must bypass the asynchronous budget.
+        w.take_dirty(usize::MAX);
+        assert!(w.edit(ivec3(8, 79, 8), Lamp));
+        assert!(
+            Horizon::default()
+                .stream(&mut w, false, glam::Vec2::ZERO)
+                .iter()
+                .any(|m| m.ck == k)
+        );
+    }
     fn world() -> World {
         World::new(SEED, Realm::Sound, IVec2::ZERO, 4, Default::default())
     }

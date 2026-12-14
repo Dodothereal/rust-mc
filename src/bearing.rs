@@ -1,9 +1,9 @@
 //! Cull complete one-sided runs before vertex fetch. Never sort primitives by
 //! normal: cutout leaves and relief can tie at equal depth. The compact stream
 //! preserves every surviving index and its original order, including AO flips.
-//! Each patch keeps *one* immutable vertex buffer and one index buffer.
-//! Its view is the conservative union of the eye and the light. The
-//! one-byte-per-quad code can restore either AO diagonal without loss.
+//! A single vertex buffer serves both passes. A second compact u16
+//! ordering is allocated only when the light needs different geometry.
+//! The one-byte-per-quad code can restore either AO diagonal without loss.
 use super::*;
 
 const REVERSE: u8 = 64;
@@ -11,6 +11,13 @@ pub(super) struct Bearing {
     faces: Vec<u8>,
     counts: [u32; 6],
     rejected: u8,
+    cast: bool,
+    light: Option<ShadowRun>,
+}
+struct ShadowRun {
+    index: Buffer,
+    mask: u8,
+    n: u32,
 }
 impl Bearing {
     pub fn from(m: &Geometry) -> Self {
@@ -18,6 +25,8 @@ impl Bearing {
             faces: Vec::new(),
             counts: [0; 6],
             rejected: 0,
+            light: None,
+            cast: false,
         };
         if m.vertices.len() < 512
             || m.vertices.len() > 65536
@@ -81,27 +90,39 @@ impl Bearing {
             }
         }
     }
-    fn rewrite(&mut self, mut mask: u8, keep: &mut Vec<u16>) -> bool {
+    fn rewrite(&mut self, mask: u8, keep: &mut Vec<u16>) -> bool {
         if self.faces.is_empty() || self.rejected == mask {
             return false;
         }
-        let total = self.faces.len() as u32 * 6;
+        let (chosen, len) = self.worth(mask);
+        if self.rejected == chosen {
+            return false;
+        }
+        self.rejected = chosen;
+        self.compile(chosen, len, keep);
+        true
+    }
+
+    fn worth(&self, mask: u8) -> (u8, usize) {
+        let total = self.faces.len() * 6;
         let mut omit = 0;
         for (i, &count) in self.counts.iter().enumerate() {
-            if mask & (1 << i) != 0 {
-                omit += count;
-            }
+            omit += if mask & (1 << i) != 0 {
+                count as usize
+            } else {
+                0
+            };
         }
         if omit < total / 7 {
-            mask = 0;
-            omit = 0;
-            if self.rejected == 0 {
-                return false;
-            }
+            (0, total)
+        } else {
+            (mask, total - omit)
         }
-        self.rejected = mask;
+    }
+
+    fn compile(&self, mask: u8, len: usize, keep: &mut Vec<u16>) {
         keep.clear();
-        keep.reserve_exact((total - omit) as usize);
+        keep.reserve_exact(len);
         for (i, &word) in self.faces.iter().enumerate() {
             if (mask & word) != 0 {
                 continue;
@@ -113,8 +134,55 @@ impl Bearing {
                 keep.extend_from_slice(&[a, a + 1, a + 3, a + 1, a + 2, a + 3]);
             }
         }
-        debug_assert_eq!(keep.len() as u32, total - omit);
-        true
+        debug_assert_eq!(keep.len(), len);
+    }
+
+    // Only on a shadow recast, and only for a patch with different eye and
+    // lamp requirements. Keep *one* extra u16 ordering per such patch. The
+    // vertex buffer, cutout test, depth map and draw order remain identical.
+    // The light changes octants rarely; don't rewrite at the eye's cadence.
+    pub(super) fn split(&mut self, dev: &Device, queue: &Queue, sun: u8, keep: &mut Vec<u16>) {
+        self.cast = false;
+        if self.faces.is_empty() || sun == self.rejected {
+            return;
+        }
+        let (chosen, len) = self.worth(sun);
+        if chosen == self.rejected {
+            return;
+        }
+        self.cast = true;
+        if self.light.as_ref().is_some_and(|s| s.mask == chosen) {
+            return;
+        }
+        self.compile(chosen, len, keep);
+        let item = self.light.get_or_insert_with(|| ShadowRun {
+            index: dev.create_buffer(&BufferDescriptor {
+                label: Some("sun ordering"),
+                size: (12 * self.faces.len()) as u64,
+                usage: BufferUsages::INDEX | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            mask: chosen,
+            n: 0,
+        });
+        item.mask = chosen;
+        item.n = len as u32;
+        if len > 0 {
+            queue.write_buffer(&item.index, 0, bytemuck::cast_slice(keep));
+        }
+    }
+
+    pub(super) fn shadow(&self, m: &GpuMesh, r: &mut RenderPass<'_>, id: u32) {
+        if !self.cast {
+            m.draw(r, id);
+            return;
+        }
+        let Some(s) = &self.light else { unreachable!() };
+        if s.n > 0 {
+            r.set_vertex_buffer(0, m.v.slice(..));
+            r.set_index_buffer(s.index.slice(..), IndexFormat::Uint16);
+            r.draw_indexed(0..s.n, 0, id..id + 1);
+        }
     }
 }
 

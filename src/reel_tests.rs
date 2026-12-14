@@ -467,15 +467,7 @@ fn workshop_lines_do_not_export_free_stock() {
 struct Desk(PathBuf);
 impl Desk {
     fn new() -> anyhow::Result<Self> {
-        let p = PathBuf::from("target").join(format!(
-            "reel-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_nanos()
-        ));
-        std::fs::create_dir(&p)?;
-        Ok(Self(p))
+        Ok(Self(save::fixture("reel")?))
     }
     fn cycle(&self, g: &mut Game) -> anyhow::Result<()> {
         let claim = g.joinery.clone();

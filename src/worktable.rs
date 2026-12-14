@@ -12,6 +12,7 @@ use crate::{
 };
 
 type Drawing = [Kind; CELLS];
+const EMPTY_PATTERN: &str = "No matching pattern.";
 
 /// Canonical arrangement. Tools and joinery accept translations and horizontal
 /// reflection. Loose recipes accept any ordering, one unit per occupied well.
@@ -185,6 +186,15 @@ impl Pack {
     }
 }
 impl Game {
+    // An empty-result warning has no meaning once the wells form a
+    // pattern. Check the actual transaction state before painting it:
+    // quick drag and keyboard operations can occur between two ticks.
+    pub(crate) fn dismiss_invalid_pattern_notice(&mut self) {
+        if self.notice > 0. && self.toast == EMPTY_PATTERN && self.pack.product().is_some() {
+            self.notice = 0.;
+            self.toast.clear();
+        }
+    }
     pub fn clear_worktable(&mut self) {
         if let Some(next) = self.pack.clear_candidate() {
             self.pack = next;
@@ -216,7 +226,7 @@ impl Game {
     }
     pub fn take_product(&mut self) {
         let Some(id) = self.pack.product() else {
-            self.tip("No matching pattern.");
+            self.tip(EMPTY_PATTERN);
             return;
         };
         let p = &RECIPES[id];

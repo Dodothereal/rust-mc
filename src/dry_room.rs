@@ -26,7 +26,7 @@ pub(super) fn surface(wgsl: &'static str) -> Cow<'static, str> {
                 "return vec4f(0.,0.,0.,1.);",
             ),
             (
-                "return vec4f(fog(c,i.world),1.);",
+                "return vec4f(fog(c,i.world),select(1.,.5,plant_class==32u));",
                 "return vec4f(select(0.,1.,leaf),0.,1.,1.);",
             ),
             (

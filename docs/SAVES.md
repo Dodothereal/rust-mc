@@ -1,6 +1,8 @@
 # Chart and save compatibility
 
-**Playtests 16, 17 and 18 share the same four shelves.** All three read and write **format 16** inside **Cairncurrent**. Close the game, copy the complete folder to a separate backup and keep each download in a separate location. Run only one version at a time. There’s no import step between these versions. Progress saved in one build changes what the others see. To restore an earlier state, close the game and use your backup.
+**Playtests 16 through 19 share the same four shelves.** All four read and write **format 16** inside **Cairncurrent**. Close the game, copy the complete folder to a separate backup and keep each download in a separate location. Run only one version at a time. There’s no import step between these versions. Progress saved in one build changes what the others see. To restore an earlier state, close the game and use your backup.
+
+Playtest 19 schedules a periodic write after 4,200 active simulation steps (about 35 seconds). Pausing does not consume that interval. Opening an old world, manually saving or restarting begins a fresh interval. Earlier builds could miss automatic writes on older charts. Use **F5** and quit normally before switching builds. No timer can recover changes already lost in an earlier session.
 
 For files from Playtest 15.1 or earlier, use the one-file procedure below. Rust MC does not search old folders or migrate files at launch.
 
@@ -13,7 +15,7 @@ For files from Playtest 15.1 or earlier, use the one-file procedure below. Rust 
 
 Shelf **01** uses `charts-v16/` immediately within the data directory. Shelves **02** to **04** use `shelf-02/charts-v16/`, `shelf-03/charts-v16/` and `shelf-04/charts-v16/`. Each has independent `expedition.json` and `workshop.json` slots. An early-edition import uses `early-expedition.json` or `early-workshop.json` instead. Use **L** on the title screen to switch to those charts when present. In-game photographs go in `Pictures/`, next to the first shelf.
 
-A normal save is requested after about 35 seconds of play since the last one. Use **F5** in the world before leaving. Check for any warning. Do not copy a live shelf while it is being written.
+A normal save is requested every 4,200 active simulation steps (35 seconds of play) after opening a chart or attempting a save. Pausing, reading the journal and skipping the night do not count as active play. This interval does not depend on the age stored in older charts. Use **F5** in the world before leaving. Check for any warning. Do not copy a live shelf while it is being written.
 
 ## Copy one voyage from 15.1 or earlier
 

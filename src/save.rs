@@ -888,6 +888,7 @@ fn save_snapshot(base: &Path, g: &mut Game, new_only: bool) -> Result<()> {
     slot.publish(&bytes, g.save_stamp)?;
     g.save_stamp = Some(fingerprint(&bytes));
     g.last_save = g.played;
+    g.save_steps = 0;
     scan(base, g);
     Ok(())
 }
@@ -1019,6 +1020,41 @@ pub fn rescue(base: &Path, g: &Game) -> Result<()> {
     out.write_all(&bytes)?;
     out.sync_all()?;
     Ok(())
+}
+
+// Keep parallel disk tests isolated, even on coarse clocks or when the
+// build cache is outside this checkout. Only a successful create_dir proves
+// ownership: a stale directory, file or link belongs to someone else.
+#[cfg(test)]
+pub(crate) fn fixture(family: &str) -> Result<PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    Ok(reserve_fixture(Path::new("target"), family, stamp)?)
+}
+
+#[cfg(test)]
+pub(crate) fn reserve_fixture(root: &Path, family: &str, stamp: u128) -> std::io::Result<PathBuf> {
+    use std::{fs, io::ErrorKind};
+    assert!(matches!(family, "watch" | "reel" | "interval"));
+    fs::create_dir_all(root)?;
+    let stem = format!("{family}-{}-{stamp}", std::process::id());
+    for attempt in 0..128 {
+        let path = if attempt == 0 {
+            root.join(&stem)
+        } else {
+            root.join(format!("{stem}-{attempt}"))
+        };
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(std::io::Error::new(
+        ErrorKind::AlreadyExists,
+        "No free test shelf after 128 exclusive attempts",
+    ))
 }
 
 #[cfg(test)]

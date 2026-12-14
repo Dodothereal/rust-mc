@@ -815,6 +815,43 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_wells_retires_only_the_obsolete_output_warning() {
+        for (size, factor) in [([640, 380], 1.), ([1024, 640], 3.)] {
+            let mut w = Window {
+                size,
+                factor,
+                j: Journal::default(),
+                ctx: Default::default(),
+            };
+            let mut g = Game::new(SEED, false);
+            g.pack.slots[9] = Stack::new(Boards, 4);
+            g.open(Pane::Pack);
+            w.click(&mut g, (176., 43.), Action::TakeProduct, true);
+            assert!(g.notice > 0. && g.toast == "No matching pattern.");
+            w.click(&mut g, (18., 101.), Action::Slot(9), false);
+            for (i, j) in [0, 1, 3, 4].into_iter().enumerate() {
+                g.hover = Action::Slot(TABLE + j);
+                if i == 0 {
+                    g.click(false, true);
+                } else {
+                    g.sweep_brush();
+                }
+                w.draw(&mut g);
+                if i < 3 {
+                    assert!(g.notice > 0. && g.pack.product().is_none());
+                }
+            }
+            g.click(false, false);
+            assert_eq!(g.pack.product(), Some(crate::wardrobe::WORKBENCH));
+            assert!(g.pack.hand.empty() && g.toast.is_empty() && g.notice == 0.);
+            g.tip("Check your materials and free space.");
+            w.draw(&mut g);
+            assert!(g.notice > 0.);
+            g.clear_worktable();
+            assert_eq!(g.pack.count(Boards), 4);
+        }
+    }
+    #[test]
     fn personal_bench_coffer_and_roll_are_real_at_every_scale() {
         for (size, factor) in [
             ([600, 350], 1.),

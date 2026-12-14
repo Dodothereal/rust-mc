@@ -3,6 +3,9 @@
 #[path = "bearing.rs"]
 mod bearing;
 #[cfg(test)]
+#[path = "delivery.rs"]
+pub(crate) mod delivery;
+#[cfg(test)]
 #[path = "dry_room.rs"]
 mod dry_room;
 #[cfg(test)]
@@ -13,6 +16,9 @@ mod still;
 #[cfg(test)]
 #[path = "still_trials.rs"]
 mod still_trials;
+#[cfg(test)]
+#[path = "sunward.rs"]
+mod sunward;
 use crate::{
     mesh::{self, Geometry, Land, Vertex},
     terrain::*,
@@ -52,6 +58,7 @@ pub struct View {
     pub keel: [f32; 4],
     pub trail: [[f32; 4]; 12],
     pub lamp: [f32; 4],
+    pub carried: [f32; 4],
     pub companion: [f32; 4],
     pub storm: f32,
     pub hurt: f32,
@@ -72,6 +79,7 @@ impl Default for View {
             keel: [0.; 4],
             trail: [[0.; 4]; 12],
             lamp: [0.; 4],
+            carried: [0.; 4],
             companion: [0.; 4],
             storm: 0.,
             hurt: 0.,
@@ -138,6 +146,7 @@ struct Frame {
     keel: [f32; 4],
     trail: [[f32; 4]; 12],
     lamp: [f32; 4],
+    carried: [f32; 4],
     rig: [f32; 16],
     region: [f32; 4],
     phase: [f32; 4],
@@ -478,6 +487,8 @@ impl Pipelines {
 pub struct Renderer {
     #[cfg(test)]
     trace: Option<pass_probe::Trace>,
+    #[cfg(test)]
+    reach: Option<delivery::Reach>,
     pub gpu: Device,
     pub queue: Queue,
     pub format: TextureFormat,
@@ -492,6 +503,8 @@ pub struct Renderer {
     vistas: vistas::Vista,
     #[cfg(test)]
     mute_shafts: bool,
+    #[cfg(test)]
+    mute_carried: bool,
     #[cfg(test)]
     whole_patches: bool,
     face_order: Vec<u16>,
@@ -637,6 +650,7 @@ impl Renderer {
                     },
                 ),
                 binding(1, tex_binding(false, true)),
+                binding(3, tex_binding(false, true)),
                 binding(2, BindingType::Sampler(SamplerBindingType::Filtering)),
             ],
         );
@@ -661,7 +675,7 @@ impl Renderer {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let view = tiles::create_array(&gpu, &queue);
+        let (view, relief) = tiles::create_array(&gpu, &queue);
         let point = gpu.create_sampler(&SamplerDescriptor {
             min_filter: FilterMode::Linear,
             mag_filter: FilterMode::Nearest,
@@ -674,6 +688,7 @@ impl Renderer {
             entries: &[
                 entry(0, ubo.as_entire_binding()),
                 entry(1, BindingResource::TextureView(&view)),
+                entry(3, BindingResource::TextureView(&relief)),
                 entry(2, BindingResource::Sampler(&point)),
             ],
         });
@@ -711,6 +726,8 @@ impl Renderer {
             Self {
                 #[cfg(test)]
                 trace: pass_probe::Trace::new(&gpu, &queue),
+                #[cfg(test)]
+                reach: None,
                 gpu,
                 queue,
                 format,
@@ -725,6 +742,8 @@ impl Renderer {
                 vistas,
                 #[cfg(test)]
                 mute_shafts: false,
+                #[cfg(test)]
+                mute_carried: false,
                 #[cfg(test)]
                 whole_patches: false,
                 face_order: Vec::new(),
@@ -802,7 +821,8 @@ impl Renderer {
                 }
             }
         } else {
-            for land in self.horizon.stream(world, fresh, focus) {
+            let covered = |k: Key| self.patches.contains_key(&(k.x, k.y));
+            for land in self.horizon.stream_nearest(world, fresh, focus, covered) {
                 near |= self.install(land, world.center);
             }
         }
@@ -818,6 +838,8 @@ impl Renderer {
         // Never proxy this with the near-shadow bit or the resident count.
         self.still.invalidate();
         let k = land.ck;
+        #[cfg(test)]
+        let _bind = delivery::Span::new(k, "bind");
         self.patches
             .insert((k.x, k.y), Resident::new(&self.gpu, land));
         k.as_i64vec2().distance_squared(center.as_i64vec2()) < 30
@@ -933,7 +955,11 @@ impl Renderer {
             && v.storm < 1.;
         #[cfg(test)]
         let shafts = shafts && !self.mute_shafts;
-        let (phase, tide, foam) = crate::meridian::cycles(v.origin);
+        let carried = v.carried;
+        #[cfg(test)]
+        let carried = if self.mute_carried { [0.; 4] } else { carried };
+        let (mut phase, tide, mut foam) = crate::meridian::cycles(v.origin);
+        foam[3] = crate::meridian::breeze(&mut phase, v.time);
         let cutoff = vistas::REACH as f32;
         #[cfg(test)]
         let cutoff = self.relief_cutoff.unwrap_or(cutoff);
@@ -952,6 +978,7 @@ impl Renderer {
             keel: v.keel,
             trail: v.trail,
             lamp: v.lamp,
+            carried,
             companion: v.companion,
             chart: [coverage.x, coverage.y, near.x, near.y],
             optics: [
@@ -987,7 +1014,7 @@ impl Renderer {
         self.triangles = 0;
         let camera = frustum(clip);
         let lamp = frustum(self.last_light);
-        let active = (0.0..=1.0).contains(&v.storm) && v.time.abs() <= 32768.;
+        let active = (0.0..=1.0).contains(&v.storm) && v.time.is_finite();
         #[cfg(test)]
         let active = active && !self.whole_patches;
         let shade = bearing::Bearing::hidden(self.last_sun, Vec3::ZERO, 0.005);
@@ -1008,12 +1035,18 @@ impl Renderer {
                 } else {
                     63
                 };
-                p.bearing.update(
-                    &self.queue,
-                    ground,
-                    if lit { hide & shade } else { hide },
-                    &mut self.face_order,
-                );
+                if visible {
+                    p.bearing
+                        .update(&self.queue, ground, hide, &mut self.face_order);
+                }
+                if recast && lit {
+                    p.bearing.split(
+                        &self.gpu,
+                        &self.queue,
+                        if active { shade } else { 0 },
+                        &mut self.face_order,
+                    );
+                }
             }
             if visible {
                 seen.push(&*p);
@@ -1035,7 +1068,7 @@ impl Renderer {
             r.set_pipeline(&self.pipes.shadow);
             for patch in casters {
                 if let Some(ref mesh) = patch.ground {
-                    mesh.draw(&mut r, patch.instance(v.origin))
+                    patch.bearing.shadow(mesh, &mut r, patch.instance(v.origin))
                 }
             }
         }
@@ -1048,6 +1081,8 @@ impl Renderer {
             let mut r = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("terrain"),
                 #[cfg(test)]
+                occlusion_query_set: self.reach.as_ref().map(|t| &t.set),
+                #[cfg(test)]
                 timestamp_writes: self.trace.as_ref().map(|t| t.markers(1)),
                 color_attachments: &[colour(&s.scene.view, LoadOp::Clear(Color::BLACK))],
                 depth_stencil_attachment: depth(&s.depth.view),
@@ -1058,7 +1093,15 @@ impl Renderer {
             r.set_pipeline(&self.pipes.terrain);
             for p in &seen {
                 if let Some(ref mesh) = p.ground {
+                    #[cfg(test)]
+                    if let Some(trace) = &mut self.reach {
+                        trace.begin(&mut r, p.center);
+                    }
                     mesh.draw(&mut r, p.instance(v.origin));
+                    #[cfg(test)]
+                    if self.reach.is_some() {
+                        r.end_occlusion_query();
+                    }
                     self.triangles += mesh.count as usize / 3;
                     self.draw_calls += 1;
                 }
@@ -1194,6 +1237,10 @@ impl Renderer {
         }
         #[cfg(test)]
         if let Some(t) = &self.trace {
+            t.resolve(&mut enc);
+        }
+        #[cfg(test)]
+        if let Some(t) = &self.reach {
             t.resolve(&mut enc);
         }
         self.queue.submit(extras.into_iter().chain([enc.finish()]));

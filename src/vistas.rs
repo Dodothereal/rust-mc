@@ -473,6 +473,8 @@ impl Print {
         Self::resurvey(chart, None)
     }
     fn resurvey(chart: Chart, installed: Option<&Self>) -> Self {
+        #[cfg(test)]
+        let _survey = super::delivery::Span::new(chart.anchor, "survey-worker");
         let previous = installed.filter(|p| p.chart.carries(&chart));
         let shift = previous.map_or(IVec2::ZERO, |p| chart.anchor - p.chart.anchor);
         let side = BANDS * 2;
@@ -541,6 +543,8 @@ struct Installed {
 }
 impl Installed {
     fn bind(device: &Device, print: Print) -> Self {
+        #[cfg(test)]
+        let _survey = super::delivery::Span::new(print.chart.anchor, "survey-bind");
         let data = device.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("outer chart · relief"),
             contents: bytemuck::cast_slice(&print.columns),
@@ -607,9 +611,15 @@ impl Vista {
                 (settle || self.installed.is_none()) && rayon::current_thread_index().is_none()
             });
             let print = opening
-                .and_then(|rx| rx.recv().ok())
+                .and_then(|rx| {
+                    #[cfg(test)]
+                    let _wait = super::delivery::Span::new(next.anchor, "survey-wait");
+                    rx.recv().ok()
+                })
                 .filter(|p| legal(&p.chart))
                 .unwrap_or_else(|| {
+                    #[cfg(test)]
+                    let _urgent = super::delivery::Span::new(next.anchor, "survey-inline");
                     Print::resurvey(next, self.installed.as_ref().map(|s| s.print.as_ref()))
                 });
             self.installed = Some(Installed::bind(device, print));

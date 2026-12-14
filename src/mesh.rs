@@ -262,6 +262,25 @@ impl Neighbourhood {
         self.column_owner(p.x, p.z)
             .map_or(Bed, |c| c.at(p.x, p.y, p.z))
     }
+    // Each bit we skip is either air or inside a closed opaque shell.
+    // The lower halo is solid and the top halo is empty. A missing
+    // horizontal neighbour remains open, exactly like the padded grid.
+    #[inline]
+    fn exposed(&self, x: i32, z: i32) -> u128 {
+        let Some(col) = self.column_owner(x, z) else {
+            return 0;
+        };
+        let walls = |x, z| self.column_owner(x, z).map_or(0, |c| c.walls(x, z));
+        let m = col.walls(x, z);
+        let buried = m
+            & ((m << 1) | 1)
+            & (m >> 1)
+            & walls(x - 1, z)
+            & walls(x + 1, z)
+            & walls(x, z - 1)
+            & walls(x, z + 1);
+        col.occupied(x, z) & !buried
+    }
     /// Evaluate by the shared integer corner rather than by the owning
     /// face. In particular x=15 and x=16 see the same four water columns.
     /// Return the waterline and a current encoded in the otherwise unused
@@ -315,6 +334,8 @@ impl Neighbourhood {
         (height, [x, z, if falling { 255 } else { 0 }])
     }
     pub(crate) fn draw(&self) -> Land {
+        #[cfg(test)]
+        let _geometry = crate::render::delivery::Span::new(self.ck, "mesh");
         bake_view(self)
     }
 }
@@ -348,15 +369,15 @@ impl Pad {
                     let column = chunk.column(wx, wz);
                     p.cells[index..index + column.len()].copy_from_slice(column);
                     p.roof[index / H as usize] = chunk.roof[Chunk::id(wx, wz)] as i32;
-                    for (n, &k) in column.iter().enumerate() {
-                        if k.glow() >= 7 {
-                            let at = index + n;
-                            if DIR.into_iter().any(|d| {
-                                let v = IVec3::new(wx, BASE + n as i32, wz) + d;
-                                !world.get(v).opaque()
-                            }) {
-                                light.push((at, k.glow()));
-                            }
+                    let mut lamps = chunk.lights(wx, wz);
+                    while lamps != 0 {
+                        let n = lamps.trailing_zeros() as usize;
+                        lamps &= lamps - 1;
+                        if DIR.into_iter().any(|d| {
+                            let v = IVec3::new(wx, BASE + n as i32, wz) + d;
+                            !world.get(v).opaque()
+                        }) {
+                            light.push((index + n, column[n].glow()));
                         }
                     }
                 }
@@ -501,12 +522,14 @@ fn bake_view(world: &Neighbourhood) -> Land {
                 .map_or(TOP, |c| i32::from(c.eaves[Chunk::id(px, pz)]));
 
             let first = idx(x, BASE, z);
-            for y in BASE..TOP {
-                let at = first + (y - BASE) as usize;
+            let mut candidates = world.exposed(px, pz);
+            while candidates != 0 {
+                let level = candidates.trailing_zeros();
+                candidates &= candidates - 1;
+                let y = BASE + level as i32;
+                let at = first + level as usize;
                 let k = c[at];
-                if k == Air {
-                    continue;
-                }
+                debug_assert_ne!(k, Air);
                 let p = IVec3::new(px, y, pz);
                 if k == IrisOpen {
                     for (mid, ext) in crate::terrain::gate_posts(p - region) {
@@ -817,6 +840,48 @@ mod tests {
                 for g in [l.ground, l.water, l.glass] {
                     assert_eq!(g.indices.len() % 6, 0);
                     assert!(g.indices.iter().all(|&i| (i as usize) < g.vertices.len()));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn no_column_skips_an_exposed_corner_or_garden() {
+    use crate::{
+        chart_house,
+        terrain::{Realm, SEED},
+    };
+    for realm in [Realm::Sound, Realm::Hollow, Realm::Orchard] {
+        let w = World::charted(
+            SEED,
+            realm,
+            IVec2::ZERO,
+            2,
+            Default::default(),
+            chart_house::generation(SEED),
+        );
+        for &key in w.chunks.keys() {
+            let view = Neighbourhood::capture(&w, key);
+            let pad = Pad::from_scene(&view);
+            for z in 0..SIDE {
+                for x in 0..SIDE {
+                    let marks = view.exposed(key.x * SIDE + x, key.y * SIDE + z);
+                    let mut original = 0;
+                    for y in BASE..TOP {
+                        let at = idx(x, y, z);
+                        let k = pad.cells[at];
+                        if k != Air
+                            && (!k.opaque()
+                                || DIR
+                                    .iter()
+                                    .any(|&v| !pad.cells[(at as i32 + off(v)) as usize].opaque()))
+                        {
+                            original |= 1u128 << (y - BASE);
+                        }
+                    }
+                    assert_eq!(marks, original, "{realm:?} {key:?} {x} {z}");
                 }
             }
         }

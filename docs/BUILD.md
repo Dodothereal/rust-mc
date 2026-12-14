@@ -36,7 +36,7 @@ python3 tools/probe-import.py "$app"
 
 - **Kit** starts with empty hands, harvests stock, makes timber, a bench and tools, equips clothing, deposits in a coffer, walks to the Tideworks, salvages a floorboard and fits it back. The two versions run the same controls. The review additionally renders key frames.
 - **Long passage** plays the three shores with simulation input. The skiff photograph in the README is from that route.
-- **Workshop flight** supplies the ridge photograph at tick 548 (`flight-0548.png`). The bench, lantern cut, pack and Tideworks photographs come from the Kit route.
+- **Workshop flight** supplies the ridge photograph at tick 548 (`flight-0548.png`). The bench, lantern cut, pack and Tideworks photographs come from the Kit route. The grove and underground corridor come from `beam/grove.png` and `light/cavern.png` in the controls below.
 - **Shore** exercises both flooded and undermined terrain around a courier and the save/reopen path. **Quarry** sets up isolated sand and water arrangements for close observation. These are engineering fixtures, not a continuous human walkthrough.
 - **Wilds** sets up eight individual encounters on generated terrain. See [field notes](WILDS.md) for what is staged. **Folio** tests items and recipes with fixture supplies. The import probe uses a fresh temporary home on macOS. Leave the system temporary directory or a private scratch path outside the named game data directories. This also applies to an explicit TMPDIR or Windows TEMP override.
 
@@ -59,7 +59,18 @@ The canopy check replays the instrumented flight controls to ticks **548** and *
 
 To examine silhouettes, repeat just `render::vistas_tests::crown_handoff` in a fresh folder with `CAIRNCURRENT_CROWN_MASK=1`. Its diagnostic shader marks which pixels belong to foliage and which came from each rendering level. Compare the simplified and full crowns at the same camera pose, not patches of similar colour in two unrelated views. This switch is for the test executable only.
 
-The `bearing_equivalence` hardware test forces the normal path, the compact index path and a full restoration for 64 eyes, light directions and weather settings. It rebuilds the shadow map before every shaded readback. The 128 byte comparisons include a long-running world and a remote coordinate. The resident filter holds at most one byte per four terrain vertices plus six counters and bookkeeping. It rewrites a single index buffer without sorting the triangles. Its shared upload scratch holds at most 98,304 indices. Patches too large for 16-bit indices retain their complete draw.
+The `bearing_equivalence` hardware test forces the normal path, the compact index path and a full restoration for 64 eyes, light directions and weather settings. It rebuilds the shadow map before every shaded readback. The 128 byte comparisons include a long-running world and a remote coordinate. The resident filter holds at most one byte per four terrain vertices plus six counters and bookkeeping. The eye and the light share vertex data. A second 16-bit index buffer is allocated only if a shadow redraw needs a different face list, with no change to triangle order. Each such buffer holds at most 98,304 indices. Its shared upload scratch holds at most 98,304 indices. Patches too large for 16-bit indices retain their complete draw.
+
+### Waterline, canopy and carried light
+
+Each command expects its own new output directory. In the grove test, a real sequence of Workshop movement and jump inputs stops under a tree. A ray from the eye toward the sun must meet a trunk, and neighboring directions must include both leaves and open sky. The same scene is read with and without shafts, then restored exactly. The field study starts with a normal landing. It then uses controlled views in actual generated terrain, including an underground corridor and a carried-light on/off/on check. The lagoon uses a different seed and four real settled detail radii rather than cropping a single frame.
+
+```sh
+CAIRNCURRENT_LIGHT_DIR=captures/beam cargo test --release --frozen walk_into_a_beam -- --ignored --nocapture
+CAIRNCURRENT_LIGHT_DIR=captures/light cargo test --release --frozen ledge_trunk_and_grotto -- --ignored --nocapture
+CAIRNCURRENT_LIGHT_DIR=captures/lagoon cargo test --release --frozen lagoon_wet_detail_edges -- --ignored --nocapture
+cargo test --release --frozen old_chart_autosave_manual_and_close_use_one_active_interval -- --ignored --nocapture
+```
 
 For the paused-scenes test, use a fresh output folder. It compares retained GPU pixels and hit rectangles with a forced redraw, including resize, held-object, rain, interface, camera and terrain changes.
 
@@ -87,6 +98,15 @@ CAIRNCURRENT_PASS_DIR=captures/probe cargo test --release --frozen render::pass_
 ```
 
 The diagnostic splits the terrain encoder into near geometry (including actors), far survey, and sky (including any rain), preserving depth and color between them. The real game keeps these in a single pass. Extra store/load work and synchronization in this diagnostic can affect these measurements. GPU clocks can overlap on a tiled chip. Completion-to-completion intervals help localize a stall; do not sum them, compare them directly with presentation intervals or treat instrumented values as ordinary build timings. Normal player builds do not enable timestamp queries.
+
+### Track a patch from request to draw
+
+```sh
+CAIRNCURRENT_DELIVERY_DIR=captures/delivery cargo test --release --frozen demand_to_depth_across_seams -- --ignored --nocapture
+CAIRNCURRENT_KERNEL_DIR=captures/kernel cargo test --release --frozen equal_labour_on_the_three_shores -- --ignored --nocapture
+```
+
+The first trace records demand, worker costs, acceptance, mesh work, installation, submission and the first positive depth test per patch. It separates the broad survey’s generation and any wait or fallback from the detailed patch queue. Installation is not visibility. An occlusion query can pass before a later object covers that pixel. Its extra work changes frame time; use the uninstrumented flight above for ordinary timing. The second test measures generation and meshing with fixed input keys and no graphics device.
 
 ## Distribution
 

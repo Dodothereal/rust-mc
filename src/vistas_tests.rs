@@ -692,8 +692,8 @@ fn crown_handoff() -> Result<()> {
 // Exercise the same frozen eyes independently with full, compact then
 // restored indices. Re-render the shadow map each time as well, so a warm
 // depth texture cannot hide a missing occluder. Include an active storm,
-// rain, opposite horizons, far offsets, a portal pair and the long-time
-// fallback. These are deliberately 3-D comparisons without a HUD.
+// rain, opposite horizons, far offsets, a portal pair and old-chart
+// wind with carefully folded phase. These are deliberately 3-D comparisons without a HUD.
 #[test]
 #[ignore = "read back both index paths on the local graphics adapter"]
 fn bearing_equivalence() -> Result<()> {
@@ -740,6 +740,7 @@ fn bearing_equivalence() -> Result<()> {
             v.time = match lane {
                 13 => 32768.,
                 14 => 32769.,
+                15 => 262144.,
                 _ => 1.31 + lane as f32 * 0.194,
             };
             v.slide(vec3(-0.049, 0., 0.035));
@@ -770,10 +771,7 @@ fn bearing_equivalence() -> Result<()> {
                 sizes[0] == sizes[2] && sizes[0] >= sizes[1],
                 "index restoration: {sizes:?}"
             );
-            if lane == 14 {
-                assert_eq!(sizes[0], sizes[1]);
-            }
-            if lane == 1 && realm == Realm::Sound {
+            if matches!(lane, 1 | 14 | 15) && realm == Realm::Sound {
                 assert!(sizes[0] > sizes[1]);
             }
             report += &format!(

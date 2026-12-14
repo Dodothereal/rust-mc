@@ -12,6 +12,8 @@ mod hinterland;
 mod observatory;
 pub use hinterland::Trail;
 
+#[path = "column_cuts.rs"]
+mod column_cuts;
 pub const SIDE: i32 = 16;
 pub const BASE: i32 = -32;
 pub const TOP: i32 = 96;
@@ -413,6 +415,7 @@ pub fn sample(x: i32, z: i32, realm: Realm, seed: u32) -> Column {
 pub struct Chunk {
     pub key: Key,
     cells: Box<[Kind]>,
+    cuts: Box<[column_cuts::Cuts; 256]>,
     /// Moving water only. Generated sea cells carry no extra allocation.
     pub(crate) runoff: std::collections::BTreeMap<usize, u8>,
     pub roof: [i16; 256],
@@ -425,6 +428,7 @@ impl Chunk {
         Self {
             key,
             cells: vec![Air; ((TOP - BASE) * SIDE * SIDE) as usize].into_boxed_slice(),
+            cuts: Box::new([column_cuts::Cuts::default(); 256]),
             runoff: Default::default(),
             roof: [BASE as i16; 256],
             eaves: [(BASE - 1) as i16; 256],
@@ -460,17 +464,20 @@ impl Chunk {
         }
     }
     pub fn recalc(&mut self, x: i32, z: i32) {
-        let col = self.column(x, z);
-        let roof = col
-            .iter()
-            .rposition(|k| k.opaque())
-            .map_or(BASE - 1, |i| BASE + i as i32);
-        let eaves = col
-            .iter()
-            .rposition(|k| k.sheds_rain())
-            .map_or(BASE - 1, |i| BASE + i as i32);
-        self.roof[Self::id(x, z)] = roof as i16;
-        self.eaves[Self::id(x, z)] = eaves as i16;
+        let i = Self::id(x, z);
+        (self.cuts[i], self.roof[i], self.eaves[i]) = column_cuts::Cuts::read(self.column(x, z));
+    }
+    #[inline]
+    pub(crate) fn walls(&self, x: i32, z: i32) -> u128 {
+        self.cuts[Self::id(x, z)].wall
+    }
+    #[inline]
+    pub(crate) fn occupied(&self, x: i32, z: i32) -> u128 {
+        self.cuts[Self::id(x, z)].stock
+    }
+    #[inline]
+    pub(crate) fn lights(&self, x: i32, z: i32) -> u128 {
+        self.cuts[Self::id(x, z)].light
     }
     pub fn rebuild_roof(&mut self) {
         for z in 0..SIDE {
@@ -1032,6 +1039,8 @@ impl Chunk {
         Self::for_chart(ck, realm, seed, Edition::Channel)
     }
     pub fn for_chart(ck: Key, realm: Realm, seed: u32, edition: Edition) -> Self {
+        #[cfg(test)]
+        let _produce = crate::render::delivery::Span::new(ck, "generate");
         let mut chunk = Self::new(ck);
         let x0 = ck.x * SIDE;
         let z0 = ck.y * SIDE;
