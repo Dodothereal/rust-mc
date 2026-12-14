@@ -73,7 +73,7 @@ In Workshop, press **V** if you’re not already flying and hold **Space** to ri
 
 This is the public source snapshot. Paired Apple silicon and Windows x64 downloads are not published. [Build from source](#build-from-source) to try it. Windows x64 has only been cross-built and inspected, not run on Windows.
 
-Earlier public snapshots: [Playtest 20 source](https://github.com/Dodothereal/rust-mc/tree/5bfe4aeadcc78d9b39d2f971daee95ee3ebbbd0a) · [Playtest 17 source ZIP](Rust-MC-v0.1.0-playtest.17-source.zip).
+Earlier public snapshots: [P17 ZIP](Rust-MC-v0.1.0-playtest.17-source.zip) · [P18 source](../../tree/playtest-18-source) · [P19 source](../../tree/playtest-19-source) · [P20 source](../../tree/playtest-20-source). The exact [P21 snapshot](../../tree/playtest-21-source) is also pinned.
 
 **Coming from Playtests 16 through 20?** These versions and Playtest 21 open the same **Cairncurrent** worlds. Quit the game and back up the data folder before switching. For older playtests only, copy one voyage into an empty shelf: drop a supported JSON on the title screen and press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
 
