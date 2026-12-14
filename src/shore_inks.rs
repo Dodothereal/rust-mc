@@ -12,13 +12,13 @@ impl Dye {
     }
 }
 const EARTH: Dye = Dye([
-    0x4e3435, 0x684338, 0x85513c, 0x955d42, 0xa96e4b, 0xc0865c, 0xd1936a,
+    0x483431, 0x603f34, 0x724936, 0x855b40, 0x9d7051, 0xb1825d, 0xc7996f,
 ]);
 const CLAY: Dye = Dye([
     0x764239, 0x894935, 0xa15638, 0xb46241, 0xc4744e, 0xd78b5c, 0xe3a06a,
 ]);
 const DUNE: Dye = Dye([
-    0x987049, 0xb68b57, 0xd2ab70, 0xe6c285, 0xf2d097, 0xf7deaa, 0xffedc2,
+    0x9b6840, 0xb68b57, 0xc8a674, 0xd7bb8d, 0xe3c796, 0xf0ddae, 0xf6e5bb,
 ]);
 const PATH: Dye = Dye([
     0x775538, 0x93653c, 0xac7744, 0xc49250, 0xd19e5c, 0xdfb472, 0xf0cd88,
@@ -27,10 +27,10 @@ const GRIT: Dye = Dye([
     0x544e52, 0x726867, 0x8c8179, 0xa69a8b, 0xb4aa97, 0xc4bba3, 0xe1d1b3,
 ]);
 const DOWNS: Dye = Dye([
-    0x304d32, 0x496832, 0x61843d, 0x80a542, 0x92b54e, 0xabc75b, 0xc3d575,
+    0x2b4a36, 0x3d633b, 0x577f40, 0x718f48, 0x82a052, 0x97b665, 0xb9c977,
 ]);
 const FERN: Dye = Dye([
-    0x173e34, 0x245732, 0x3e773c, 0x579544, 0x68a74b, 0x83bb5b, 0xa3ce6d,
+    0x153f32, 0x285b39, 0x3e7242, 0x50894b, 0x669650, 0x84af59, 0xa1c96b,
 ]);
 const KELP: Dye = Dye([
     0x1d515e, 0x286875, 0x307e80, 0x3e948d, 0x4ea595, 0x63b79f, 0x90d6b3,
@@ -39,10 +39,10 @@ const ORCHARD: Dye = Dye([
     0x9d5a40, 0xbc784f, 0xce9656, 0xd5a45c, 0xe4b560, 0xf6c776, 0xffe399,
 ]);
 const CHALK: Dye = Dye([
-    0x7d6757, 0x9d8471, 0xafa08b, 0xc5b29b, 0xd3c0a5, 0xead8b6, 0xffefcf,
+    0x745d4f, 0x967761, 0xa78971, 0xb49b81, 0xc7b193, 0xe5cda9, 0xf2e1c0,
 ]);
 const SHALE: Dye = Dye([
-    0x333345, 0x444859, 0x565c6a, 0x66707a, 0x74818d, 0x8a99a3, 0xabb7bb,
+    0x303242, 0x3f4959, 0x555e6f, 0x626e7f, 0x76858e, 0x94a3a6, 0xaebcb7,
 ]);
 const BASALT: Dye = Dye([
     0x242033, 0x38354b, 0x483e56, 0x564f68, 0x6a6279, 0x847889, 0x968a9c,
@@ -54,22 +54,22 @@ const CLOUD: Dye = Dye([
     0x996c8d, 0xbf839b, 0xd69aa4, 0xe4acac, 0xeebfb3, 0xffddc6, 0xffedd7,
 ]);
 const BARK: Dye = Dye([
-    0x432629, 0x60392a, 0x78462b, 0x945932, 0xb17340, 0xcf9451, 0xdaa360,
+    0x34242b, 0x4a302c, 0x633c2d, 0x794c33, 0x915e41, 0xb17d4b, 0xcb975b,
 ]);
 const PALE: Dye = Dye([
-    0x463738, 0x735846, 0xb79f7e, 0xd2b99a, 0xe3d1b0, 0xefe1c2, 0xffefd2,
+    0x493137, 0x6c5244, 0xa48d75, 0xbca990, 0xd5c6a9, 0xe5d8bb, 0xf5eacb,
 ]);
 const PLANK: Dye = Dye([
-    0x533437, 0x724434, 0x915831, 0xb5723f, 0xcb8a4c, 0xe1a35b, 0xf2c174,
+    0x472931, 0x693d31, 0x8a5435, 0xa5683c, 0xbd814b, 0xd39659, 0xeaba77,
 ]);
 const CLEAN: Dye = Dye([
     0x76513f, 0x92633e, 0xb07f53, 0xd4a26b, 0xe7bd85, 0xf4d098, 0xfbe2b8,
 ]);
 const NEEDLE: Dye = Dye([
-    0x102e2d, 0x1a4536, 0x255e3e, 0x347a49, 0x558f4a, 0x72a959, 0x97be5b,
+    0x112f32, 0x1d433b, 0x2c5b40, 0x3b7241, 0x578a4a, 0x759e58, 0x99b85b,
 ]);
 const PINK: Dye = Dye([
-    0x71354d, 0x913e50, 0xbe5c63, 0xe7857c, 0xf49c8b, 0xffbb9e, 0xffdfbc,
+    0x63364b, 0x884356, 0xb76672, 0xd3888c, 0xe8a99d, 0xeebca8, 0xfddab8,
 ]);
 const CAP: Dye = Dye([
     0x36346a, 0x51417d, 0x6c4a9e, 0x875abb, 0xad83d0, 0xd2acd7, 0xffc8de,
@@ -81,7 +81,7 @@ const SKY: Dye = Dye([
     0x184658, 0x226675, 0x269396, 0x49c4bf, 0x76efe0, 0xb4ffec, 0xf3ffef,
 ]);
 const GOLD: Dye = Dye([
-    0x884530, 0xb05a28, 0xd67629, 0xf99729, 0xffc452, 0xffdf85, 0xfff8c3,
+    0x763c28, 0x994824, 0xbf662c, 0xdc832f, 0xf8ae48, 0xfbc96a, 0xfbe2a0,
 ]);
 
 // Deterministic motif placement on a torus, in whole knots. Wrapping the
@@ -103,31 +103,33 @@ fn grain(x: i32, y: i32, seed: u32) -> i32 {
     }
 }
 fn gravel(d: Dye, x: i32, y: i32, s: u32, rich: bool) -> u32 {
-    let broad = die(x / 4, y / 3, s ^ 151) % 3 - 1;
-    let chip = die(x, y, s ^ 17) % 73;
-    let foot = die(x, y - 1, s ^ 17) % 73;
-    let mut blade = grain(x, y, s);
-    if blade.abs() == 2 && rich {
-        blade = blade.signum();
+    let u = (x + die(3, 2, s) % 16) % 16;
+    let v = (y + die(2, 7, s) % 16) % 16;
+    let chip = die(u, v, s ^ 17) % 83;
+    let shoulder = die(u, v + 1, s ^ 17) % 83;
+    let shade = match die((u + v / 4) % 16 / 3, v / 3, s ^ 151) % 7 {
+        0 | 1 => -1,
+        5 | 6 => 1,
+        _ => 0,
+    };
+    if chip == 0 && !rich {
+        return GRIT.ink(2);
     }
-    let mut ink = d.ink(3 + broad + blade);
+    if shoulder == 0 && !rich {
+        return GRIT.ink(4);
+    }
     if chip < 4 {
-        ink = if chip == 0 && !rich {
-            GRIT.ink(3)
-        } else {
-            d.ink(1)
-        }
-    } else if foot < 4 {
-        ink = if foot == 0 && !rich {
-            GRIT.ink(5)
-        } else {
-            d.ink(5)
-        }
+        return d.ink(1);
     }
-    if rich && (x + y).rem_euclid(7) == 1 && die(x / 3, y / 2, s ^ 5) % 6 == 0 {
-        ink = d.ink(5)
+    if shoulder < 4 {
+        return d.ink(5);
     }
-    ink
+    let grain = if die(u, v, s) % 3 == 0 {
+        grain(x, y, s).signum()
+    } else {
+        0
+    };
+    d.ink(3 + shade + grain)
 }
 fn soil(k: Kind, top: bool, x: i32, y: i32, s: u32) -> u32 {
     if k == Loam {
@@ -186,27 +188,30 @@ fn soil(k: Kind, top: bool, x: i32, y: i32, s: u32) -> u32 {
             },
         );
     }
-    // Small paired shell impressions and broken windward ridges in sand.
-    let shell = match (x, y) {
-        (3 | 5, 4) | (4, 5) | (10, 10) => -2,
-        (4, 4) | (5, 3) | (9, 10) | (10, 11) => 2,
-        _ => 0,
+    // The lee side is compacted, a shell seam has a short scalloped return.
+    // The broad half-tones keep sunlit beaches and gravel mechanically distinct.
+    let u = (x + die(1, 2, s) % 16) % 16;
+    let v = (y + die(3, 5, s) % 16) % 16;
+    let ridge = (v + [0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 2, 1, 0][u as usize]) % 16;
+    let ink = match (u, ridge) {
+        (2..=8, 3) | (9..=14, 11) => 2,
+        (2..=7, 2) | (10..=14, 10) => 4,
+        (1 | 3, 9) | (2, 10) | (11, 6) => 1,
+        (2, 9) | (2, 8) | (3, 8) | (10, 6) | (11, 7) => 5,
+        (_, 5..=7) if u < 6 => 4,
+        (_, 12..=14) if u < 4 => 2,
+        _ => 3,
     };
-    let wave = (y + ((x + 3) / 5) + (x / 7) * 2 + (s % 7) as i32) % 11;
-    let fold = match wave {
-        0 => -1,
-        1 => 1,
-        _ => 0,
-    };
-    let light = match die(x, y, s) % 13 {
-        0 => 2,
-        1 | 2 => 1,
-        3 | 4 => -1,
-        5 => -2,
-        _ => 0,
-    };
-    DUNE.ink(3 + shell + fold + light)
+    DUNE.ink(
+        ink + if die(u, v, s ^ 532) % 15 < 2 {
+            grain(u, v, s).signum()
+        } else {
+            0
+        },
+    )
 }
+// The root felt is one continuous irregular bank, with taller tufts
+// grouped over the coarse leaves rather than scattered as white noise.
 fn meadow(k: Kind, top: bool, x: i32, y: i32, s: u32) -> u32 {
     let (grass, base) = match k {
         Sward => (DOWNS, EARTH),
@@ -214,49 +219,60 @@ fn meadow(k: Kind, top: bool, x: i32, y: i32, s: u32) -> u32 {
         Velvet => (KELP, FOSSIL),
         _ => (ORCHARD, CLOUD),
     };
-    let hem = 2 + die(x / 2, 1, s) % 3 + die(x, 1, s ^ 7) % 2;
+    let bank = die(0, 0, s) % 16;
     if !top {
-        return match y - hem {
-            r if r > 2 => {
-                if die(x, 0, s) % 11 == 1 && r < 5 {
-                    base.ink(4)
-                } else {
-                    gravel(base, x, y, s ^ 5, false)
-                }
-            }
-            2 => base.ink(2 + (die(x, y, s) % 2)),
+        let u = (x + bank) % 16;
+        let hem = [3, 3, 4, 4, 6, 5, 4, 3, 4, 4, 3, 2, 2, 3, 4, 3][u as usize];
+        let stratum = y - hem;
+        let tuft = if (u + 1) % 5 == 0 || u == 5 { -1 } else { 0 };
+        return match stratum {
+            4.. => gravel(base, x, y, s ^ 5, false),
+            2 | 3 if u == 4 || u == 8 || u == 14 => base.ink(4),
+            2 | 3 => base.ink(2 + die(x / 3, y, s) % 2),
             1 => base.ink(1),
-            0 => grass.ink(1 + die(x, y, s) % 2),
-            _ => grass.ink(3 + i32::from(y == 0) + grain(x, y, s).clamp(-1, 1)),
+            0 => grass.ink(1 + die(x, 0, s) % 2),
+            _ => grass.ink(3 + i32::from(y == 0) + tuft + i32::from(die(x / 2, 1, s) % 4 == 2)),
         };
     }
-    // Asymmetric blades sit over larger connected clumps. Pair the dark
-    // crotch of a tuft with a lit edge so it reads even in a small pocket.
-    let clump = die(x / 4, (y + x / 6) / 3, s) % 5;
-    let cut = die(x, y, s ^ 3) % 41;
-    let edge = die(x - 1, y + 1, s ^ 3) % 41;
-    // Allow a broad, quiet plane under a moving animal. In the grove the
-    // curls are small teams of sun-bleached straw; the grotto runs darker.
-    let low = if matches!(k, Velvet | Frost) { 2 } else { 1 };
-    let under = match clump {
-        0 => -1,
-        4 => 1,
-        _ => 0,
+    let u = (x + bank) % 16;
+    let v = (y + die(7, 3, s) % 16) % 16;
+    let mut flat = match die((u + v / 5) % 16 / 4, v / 4, s ^ 33) % 7 {
+        0 => 2,
+        5 | 6 => 4,
+        _ => 3,
     };
-    let tip = match grain(x, y, s) {
-        -2 => -1,
-        2 => 1,
-        _ => 0,
-    };
-    grass.ink(if cut <= 2 {
-        low
-    } else if edge <= 2 {
-        5
-    } else if k == Frost && die(x / 2, y, s ^ 326) % 29 == 1 {
-        6
-    } else {
-        3 + under + tip
-    })
+    // Two hooked cuts and a dark underside. Stagger the longer clusters.
+    let wind = if die(0, 0, s ^ 346) % 3 == 0 { -1 } else { 1 };
+    for (cx, cy, width) in [
+        (0, 1, 1),
+        (4, 5, 2),
+        (11, 3, 2),
+        (7, 0, 1),
+        (13, 9, 3),
+        (7, 12, 2),
+        (1, 11, 1),
+        (3, 15, 1),
+    ] {
+        let a = near(u - cx) * wind;
+        let b = near(v - cy);
+        if b.abs() > 1 || a.abs() > width {
+            continue;
+        }
+        match (a, b) {
+            (0, 0) => return grass.ink(2),
+            (1, -1) if width > 1 => {
+                return grass.ink(if matches!(k, Sward | Frost) { 6 } else { 5 });
+            }
+            (1, 0) | (0, -1) | (-2, -1) => return grass.ink(4),
+            (-1, 0) if width > 1 => return grass.ink(1),
+            (2, -1) | (0, 1) if width > 1 => flat = 3,
+            _ => (),
+        }
+    }
+    if die(u, v, s ^ 44) % 17 == 0 {
+        flat += grain(u, v, s).signum();
+    }
+    grass.ink(flat)
 }
 
 // The shore is littered with big runs of these two stones. Four cuttings
@@ -308,33 +324,21 @@ pub(super) fn shelf(k: Kind, x: i32, y: i32, plate: usize) -> u32 {
         };
         return CHALK.ink(l + dust);
     }
-    // A broad slate flake is lit on one edge and undercut on one side.
-    // Avoid branching black cracks: those read as a repeated rune.
-    let f = (v + 15 - u.min(15 - u) / 3) % 15;
-    let line = (f + [0, 2, 6, 9][set]) % 15;
-    let chip = 9 - j;
-    let bevel = if line == 4 && (3..=chip).contains(&u) {
-        -1
-    } else if line == 3 && (3..=chip + 1).contains(&u) {
-        1
-    } else if line == 11 && (6 - j..=12).contains(&u) {
-        -1
-    } else if line == 10 && (7 - j..=12).contains(&u) {
-        1
-    } else {
-        0
+    // A fan of partly eroded strata, not repeated fork marks. Every
+    // cutting has the same rim so changing the interior never draws a line.
+    let dip = (v + 15 - ((u.min(15 - u) + 1) / 3)) % 15;
+    let a = (dip + [0, 5, 6, 12][set]) % 15;
+    let q = ((u + j * 4 + i32::from(a > 6)) % 15, a);
+    let tone = match q {
+        (2..=10, 2) | (0..=7, 9) => 2,
+        (2..=8, 1) | (1..=4, 8) => 4,
+        (8..=11, 10) | (8..=10, 11) | (9, 12) => 1,
+        (6..=8, 9) | (9..=10, 8) | (3..=4, 6) => 5,
+        (4..=11, 3..=4) | (4..=7, 5) | (2..=4, 12..=14) => 2,
+        (0..=5, 7) | (7..=13, 13..=14) | (12..=14, 5..=6) => 4,
+        _ => 3,
     };
-    let plane = match (line, u) {
-        (5..=7, 2..=10) | (12..=14, 7..=13) => -1,
-        (8..=10, 4..=11) | (2..=3, 7..=13) => 1,
-        _ => 0,
-    };
-    let inclusion = match die(u / 3, v / 3, salt + 2) % 8 {
-        0 => 1,
-        1 => -1,
-        _ => 0,
-    };
-    SHALE.ink((3 + plane + bevel + dust + inclusion).clamp(1, 5))
+    SHALE.ink((tone + dust).clamp(1, 5))
 }
 
 fn column(top: bool, x: i32, y: i32, s: u32) -> u32 {
@@ -500,37 +504,40 @@ fn gem(k: Kind, top: bool, x: i32, y: i32, s: u32, alt: bool) -> u32 {
             Cloud,
         ),
     };
+    // Elongated mineral pipes follow tilted host strata. Each has a
+    // short bright cleavage, a thick cloudy heart and a narrow buried foot.
     let (u, v) = if top { (y, 15 - x) } else { (x, y) };
-    // Both large and thumbnail-sized, so the colour carries to the hotbar.
-    let pockets = if alt {
-        [(10, 10, 3), (4, 4, 2), (3, 11, 1), (12, 3, 1)]
-    } else {
-        [(5, 10, 3), (12, 4, 2), (12, 12, 2), (5, 3, 1)]
-    };
-    for (cx, cy, r) in pockets {
+    let u = if alt { (20 - u) % 16 } else { u };
+    let v = (v + if alt { 7 } else { 0 }) % 16;
+    for (cx, cy, w) in [
+        (2, 11, 1),
+        (6, 10, 3),
+        (10, 6, 2),
+        (13, 5, 1),
+        (5, 3, 1),
+        (13, 13, 2),
+    ] {
         let a = near(u - cx);
         let b = near(v - cy);
-        let mut l = a.abs().max(b.abs()) + (a.abs().min(b.abs()) + 1) / 2;
-        if r > 1 && (a == 2 && b > 0 || b < 0 && a < 0 && alt) {
-            l += 1;
-        }
-        if l > r + 1 {
+        let along = a - b.signum();
+        let d = a.abs() + (a + b * 2).abs();
+        if d > 2 * w + 1 || b.abs() > w || along == w + 2 {
             continue;
         }
-        let n = if l == r + 1 {
-            if b >= 0 { 0 } else { 1 }
-        } else if b == -r || (a == -1 && b == -1) {
+        let l = if d >= 2 * w {
+            if b < 0 && a <= 0 { 1 } else { 0 }
+        } else if b < 0 && a < 1 {
             6
-        } else if a + b < 0 && a < 1 {
+        } else if b == 0 && a < 1 {
             5
-        } else if a > b {
-            if l == r { 1 } else { 3 }
-        } else if a < 0 || l == r {
-            2
-        } else {
+        } else if b >= 1 && a >= 0 {
+            1
+        } else if a + b <= 1 {
             4
+        } else {
+            2
         };
-        return gem.ink(n);
+        return gem.ink(l);
     }
     strata(rock, top, x, y, s)
 }
@@ -545,68 +552,97 @@ fn wood(k: Kind, top: bool, x: i32, y: i32, s: u32) -> u32 {
         ),
         _ => (BARK, PLANK),
     };
-    let fleck = grain(x, y, s).clamp(-1, 1);
     if top {
-        let a = near(x - 7);
-        let b = near(y - 8);
-        let r = a.abs().max(b.abs()) + (a.abs().min(b.abs()) + 1) / 3;
-        let casing = x.min(y).min(15 - x).min(15 - y);
-        if casing == 0 || casing == 1 && r >= 8 {
-            return bark.ink(if k == Birch { 4 } else { 2 } + fleck);
+        // Sawn ends retain a dark cambium and two off-centre rings.
+        // Pull the centre toward the split rather than mirroring a target.
+        let skin = x.min(y).min(15 - x).min(15 - y);
+        let a = x - if k == Stalk { 9 } else { 7 };
+        let b = y - if k == Birch { 6 } else { 8 };
+        let r = a.abs().max(b.abs()) + (a.abs().min(b.abs()) + 2) / 4;
+        if skin == 0 || skin == 1 && r >= 8 {
+            let rib = if k == Birch { 4 } else { 2 };
+            return bark.ink(rib + grain(x / 2, y / 2, s).signum() - i32::from(y == 15));
         }
-        let res = if k == Birch { 1 } else { 0 };
-        let curl = (a.signum() + b.signum()).max(0) / 2;
-        let l = if a == 0 && b == 0 || a > 2 && b == a / 2 - 1 {
+        let notch = a > 0 && b == 1 - a / 3 && a <= 6;
+        let ring = (r + i32::from(a < 0 && b < 0) + i32::from(b > 3 && a > 2)) % 6;
+        let hue = if notch || r < 1 {
             1
-        } else if (r + curl) % 3 == 0 {
+        } else if r == 1 || ring == 0 {
             2
-        } else if b < 0 {
+        } else if ring == 3 {
+            3
+        } else if ring == 2 {
             5
         } else {
             4
         };
-        return heart.ink(l + res - i32::from(fleck < 0 && r > 5));
+        return heart
+            .ink(hue + i32::from(k == Birch) - i32::from(die(x, y, s ^ 41) % 11 == 1 && r >= 5));
     }
+    let off = die(1, 1, s) % 16;
+    let u = (x + off) % 16;
+    let v = (y + die(1, 2, s) % 16) % 16;
     if k == Birch {
-        let t = (x + die(y / 2, 1, s) % 9) % 16;
-        let l = match (t, y % 2) {
-            (0..=2, 0) => 1,
-            (3, 0) | (15, 0) => 2,
-            (1..=4, 1) => 5,
-            _ => 4 + grain(x / 3, y / 2, s).clamp(-1, 1),
-        };
-        return bark.ink(l + i32::from(die(x, y, s) % 11 == 1));
-    }
-    let a = near(x - (if k == Stalk { 12 } else { 6 }));
-    let b = near(y - (if k == Stalk { 11 } else { 7 }));
-    let knot = a.abs() * 2 + b.abs();
-    if knot < 5 && k == Cedar {
-        return bark.ink(match knot {
-            0 | 1 => 0,
-            3 => 1,
-            _ if a < 0 => 4,
-            _ => 2,
+        // Dark lenticels lie nearly level; an ochre shoulder curls out of
+        // their cuts. Leave room for pearl paper rather than pinstripes.
+        for (cx, cy, w) in [
+            (2, 0, 1),
+            (10, 3, 2),
+            (4, 7, 3),
+            (13, 9, 1),
+            (8, 13, 2),
+            (0, 12, 1),
+        ] {
+            let a = near(u - cx);
+            let b = near(v - cy);
+            if a.abs() <= w {
+                if b == 0 {
+                    return bark.ink(if a.abs() == w { 2 } else { 1 });
+                }
+                if b == 1 && a >= 0 {
+                    return bark.ink(6);
+                }
+                if b == -1 && a.abs() < w {
+                    return bark.ink(3);
+                }
+            }
+        }
+        let flow = (v + u / 5) % 16;
+        return bark.ink(match (u, flow) {
+            (0..=4, 3..=4) | (7..=13, 13..=14) => 3,
+            (3..=9, 8..=10) | (13..=15, 0..=2) => 5,
+            _ => 4 + i32::from(die(u / 3, v, s) % 8 == 0),
         });
     }
-    let stride = (x
-        + i32::from(b.abs() < 4) * a.signum()
-        + i32::from(y / 4 == 1)
-        + die(x / 5, y / 8, s) % 2)
-        .rem_euclid(16);
-    let l = match stride {
-        0 | 6 | 11 | 14 => 1,
-        1 | 7 | 12 => 4,
-        2 | 3 | 9 => 3,
-        _ => 2,
+    let a = near(u - 6);
+    let b = near(v - 7);
+    let knot = a.abs() * 2 + b.abs();
+    if k == Cedar && knot <= 5 {
+        return bark.ink(match (knot, a) {
+            (0 | 1, _) => 0,
+            (2..=3, -2..=0) => 4,
+            (4..=5, 1..=3) => 1,
+            (_, 1..=2) => 2,
+            _ => 3,
+        });
+    }
+    let side = if b.abs() < 6 && a.abs() < 5 {
+        a.signum()
+    } else {
+        0
     };
-    if k == Stalk && (y + x / 6) % 8 == 0 {
+    let band = (u - side + i32::from(v < 4 && (1..10).contains(&u))).rem_euclid(16);
+    let rib = [1, 3, 4, 3, 2, 1, 3, 4, 4, 2, 1, 4, 3, 3, 2, 2][band as usize];
+    let splinter = match (band, v) {
+        (1 | 7, 2..=4) | (11, 7..=11) | (3, 1..=3) => 1,
+        (4 | 14, 6..=12) | (12, 3..=5) => -1,
+        _ if die(u, v, s ^ 19) % 14 == 3 => grain(u, v, s).signum(),
+        _ => 0,
+    };
+    if k == Stalk && (v + u / 6) % 8 == 0 {
         return CAP.ink(1);
     }
-    bark.ink(
-        l + grain(x, y / 4, s ^ 112).clamp(-1, 1)
-            + i32::from(k == Stalk)
-            + i32::from(fleck > 0 && y % 3 == 0),
-    )
+    bark.ink(rib + splinter + i32::from(k == Stalk))
 }
 
 fn canopy(k: Kind, top: bool, x: i32, y: i32, s: u32) -> Option<u32> {
@@ -873,38 +909,45 @@ fn lens(k: Kind, top: bool, x: i32, y: i32) -> u32 {
     let m = a + b;
     let (x, y) = if top { (15 - y, x) } else { (x, y) };
     let hp = if x + y < 16 { 1 } else { 0 };
-    let core = if k == Lamp { 7 } else { 6 };
     match k {
         Lamp | Beacon => {
-            if rim == 0 || u + v == 2 && top {
-                return BARK.ink(0);
+            let frame = Dye([
+                0x302937, 0x44333b, 0x614337, 0x855937, 0xa07143, 0xcda05a, 0xeac077,
+            ]);
+            if rim == 0 {
+                return frame.ink(if y == 0 { 3 } else { 0 });
             }
             if rim == 1 {
-                return if u + v == 3 {
-                    GOLD.ink(5)
-                } else {
-                    BARK.ink(1 + hp)
-                };
+                return frame.ink(if u + v == 3 { 6 } else { 2 + hp });
             }
             if top {
-                if a < 1 || b < 1 || m > 7 {
-                    return BARK.ink(2 + hp);
+                if !(3..=7).contains(&m) {
+                    return frame.ink(1 + hp);
                 }
-                return d.ink(if m == 7 { 4 } else { 6 });
-            }
-            if u == 4 || u + v <= 5 || v == 3 && u < 5 {
-                return BARK.ink(1 + hp);
-            }
-            if k == Beacon {
-                if m == 5 || m < 2 {
-                    return GOLD.ink(6);
+                if m == 3 || m == 7 {
+                    return frame.ink(4 + hp);
                 }
-                if m > 5 {
-                    return GOLD.ink(2 + hp);
+                if a < 1 || b < 1 {
+                    return frame.ink(3 + hp);
                 }
-                return SKY.ink(2 + hp);
+                return d.ink(5 + i32::from(x < 7 && y < 7));
             }
-            d.ink(core - m / 2 + i32::from(x == 5 || x == 6))
+            if (v == 2 && u <= 4) || (u == 2 && v <= 4) {
+                return frame.ink(if u == v { 5 } else { 1 });
+            }
+            if m == 8 || m == 9 && u > 2 && v > 2 {
+                return frame.ink(2 + hp);
+            }
+            if v == 2 && u >= 5 {
+                return frame.ink(3 + hp);
+            }
+            let cut = match (a, b) {
+                (0..=1, 0..=2) => 6,
+                (_, 4..=6) | (4..=6, _) => 2,
+                (0..=2, 3) | (3, 0..=2) => 4,
+                _ => 5,
+            };
+            d.ink(cut + i32::from(y < 7 && x < 6))
         }
         Bellglass => {
             if rim == 0 || u + v <= 2 {

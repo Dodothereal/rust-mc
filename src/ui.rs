@@ -114,6 +114,9 @@ impl Journal {
             .min(h as f32 / 600.)
             .max(0.15);
         self.scale = scale;
+        if g.in_kit() {
+            g.dismiss_invalid_pattern_notice();
+        }
         let (w, h) = (w as f32 / scale, h as f32 / scale);
         self.size = [w, h];
         let mut input = egui::RawInput {

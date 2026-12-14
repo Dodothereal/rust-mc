@@ -10,11 +10,12 @@ struct Frame {
     keel: vec4f,            // hull position, heading and speed
     trail: array<vec4f,12>, // prior hull samples x, z, time, speed
     lamp: vec4f,            // centre and active flag
+    carried: vec4f,         // hand lanterns, tone and strength
     rig: mat4x4f,
     region: vec4f,       // integer patch origin, span
     phase: vec4f,        // wrapped radians for two wind and two swell terms
     tide: vec4f,         // wrapped low and high ripple lattice offsets
-    foam: vec4f,         // spray offset; emitter pulse
+    foam: vec4f,         // spray offset; emitter pulse; bounded wind time
     companion: vec4f,    // skipper feet, enabled
     chart: vec4i,        // local relief centre, local near-chunk centre
     optics: vec4f,       // visual range, sun-path enable, proof cutoff, water datum
@@ -23,6 +24,7 @@ struct Frame {
 @group(0) @binding(0) var<uniform> g: Frame;
 @group(0) @binding(1) var cuts: texture_2d_array<f32>;
 @group(0) @binding(2) var point: sampler;
+@group(0) @binding(3) var slopes: texture_2d_array<f32>;
 @group(1) @binding(0) var lightmap: texture_depth_2d;
 @group(1) @binding(1) var cmp: sampler_comparison;
 @group(2) @binding(0) var background: texture_2d<f32>;
@@ -194,7 +196,7 @@ fn wind(v:Input,idx:u32)->vec3f{
         let xz=(vec2f(f32(n%9u),f32(n/9u))-4.)*g.region.w;
         p+=vec3f(xz.x,-g.region.y,xz.y);
     }
-    let t=g.eye.w;
+    let t=g.foam.w;
     if (v.tex.w&48u)!=0u {
         let f=sin(p.x*.62+p.z*.21+t*1.7+g.phase.x)+sin(p.z*.88+t*2.52+g.phase.y)*.44;
         let s=select(.025,.092*(1.-f32(v.tex.y)/255.),(v.tex.w&32u)!=0u);
@@ -274,6 +276,54 @@ fn detailed(p:vec2i)->bool {
     if any(c<vec2i(0)) || any(c>=vec2i(64)) {return false;}
     let bit=u32(c.y*64+c.x);
     return (g.full[bit>>7u][(bit>>5u)&3u]&(1u<<(bit&31u)))!=0u;
+}
+
+// Breakers, reflected sky and the survey sea use one normal field. The
+// three long swells have integer harmonics per 256 m chart tile. Chop is
+// the slope of two advected wave trains, not screen-facing parallel ripples.
+struct Breaker {
+    n:vec3f,
+    refraction:vec2f,
+    open:f32,
+    chop:f32,
+};
+fn breaker(p:vec3f,face:vec3f,ray:vec3f,wet:f32)->Breaker{
+    let t=g.eye.w;
+    let a=p.xz*.0245436926;
+    let footprint=length(ray)/(max(160.,g.viewport.y)*max(.12,abs(ray.y)*inverseSqrt(max(.01,dot(ray,ray)))));
+    let broad=vec3f(dot(a,vec2f(5.,17.)),dot(a,vec2f(-9.,11.)),dot(a,vec2f(19.,-5.)))+t*vec3f(1.09,-.87,1.31);
+    let sweep=sin(broad);
+    let open=ocean_noise(p.xz*.87+vec2f(-t*.29,t*.17)+g.tide.xy)-.5;
+    let chop=ocean_noise(p.xz*2.9+vec2f(t*.42,-t*.54)+g.tide.zw)-.5;
+    let ripple=vec2f(dot(p.xz,vec2f(.62,1.71))+t*1.35,dot(p.xz,vec2f(1.45,.49))+t*1.17)+g.phase.zw;
+    let fine=sin(ripple+vec2f(open*2.95+sweep.y*1.3,sweep.z*.88+chop*1.22-open*1.64));
+    let thread=vec2f(.34,.95)*fine.x+vec2f(.73,.25)*fine.y;
+    let glass=vec2f(.20,.56)*sweep.x+vec2f(-.37,.41)*sweep.y+vec2f(.42,-.13)*sweep.z;
+    let grain=vec2f(open,chop)*vec2f(.70,.65)*(1.-smoothstep(.10,.71,footprint));
+    let rough=(glass*(1.-smoothstep(1.3,4.,footprint))+
+        thread*.72*(1.-smoothstep(.24,1.8,footprint))+grain);
+    let crest=(.042+.044*wet)*(1.+.117*(sweep.y-sweep.z));
+    let n=normalize(face+vec3f(rough.x,.01,rough.y)*crest);
+    return Breaker(n,rough*.63,open,chop);
+}
+fn pelagic(deepness:f32,tint:f32,shade:f32)->vec3f{
+    let deep=select(vec3f(.021,.281,.377),vec3f(.08,.15,.348),cavern());
+    let shallow=select(vec3f(.153,.656,.577),vec3f(.066,.61,.702),cavern());
+    return mix(deep,shallow,sat(deepness*.93+tint))*(.66+.34*shade)*(.36+.64*day());
+}
+fn sheen(soil:vec3f,sky:vec3f,ray:vec3f,n:vec3f,r:vec3f,shade:f32,rain:f32)->vec3f{
+    let fres=pow(1.-sat(abs(dot(ray,n))),3.1);
+    let sun=sat(dot(r,g.sun.xyz));
+    let glint=pow(sun,370.)*.91+pow(sun,32.)*.068;
+    return mix(soil,sky,.082+.71*fres)+gold()*glint*shade*day()*(1.-.73*rain);
+}
+// A cap at the world's sea line is not the bottom of the lagoon or a wall
+// to reflect. Distinguish it at the *sampled* address, not at the eye.
+// The survey's submerged skirts are not a physical floor. Carry this bit
+// only in the opaque pre-pass so the refracted and mirrored ray both know
+// whether they hit real terrain, even at grazing incidence.
+fn shallow_map(uv:vec2f)->bool{
+    return textureLoad(background,vec2i(uv*g.viewport.xy),0).a<.8;
 }
 
 struct ReliefCell {
@@ -379,11 +429,11 @@ struct Distant {
     let wave=i.world.xz+g.region.xz;
     var c=i.colour;
     if plant_class==32u {
-        let r=reflect(dir,vec3f(0.,1.,0.));
-        let base=select(vec3f(.028,.39,.5),vec3f(.09,.18,.37),cavern())*(.36+.64*day());
-        let frost=.13+.68*pow(1.-sat(abs(dir.y)),3.1);
-        let gold_line=pow(sat(dot(r,g.sun.xyz)),136.)*day()*(1.-g.weather.x);
-        c=mix(base,aerial(r),frost)+gold()*.35*gold_line;
+        let wet=g.weather.x;
+        let s=breaker(i.world,vec3f(0.,1.,0.),gap,wet);
+        let r=reflect(dir,s.n);
+        let soil=pelagic(0.,s.open*.066,1.);
+        c=sheen(soil,sky_colour(r),dir,s.n,r,1.,wet);
     }else{
         if leaf || turf {
             // Use the *same* authored leaf plate and world-frequency mip as
@@ -408,7 +458,45 @@ struct Distant {
             c*=mix(1.,.82+moss*.22,1.-smoothstep(121.,440.,d));
         }
     }
-    return vec4f(fog(c,i.world),1.);
+    return vec4f(fog(c,i.world),select(1.,.5,plant_class==32u));
+}
+
+// The tangent basis follows the actual face (including fingers or a
+// tilted held cap). On distant cells the authored normal field converges
+// continuously to its geometric orientation, not a sharpening kernel.
+struct Grain {
+    slope: vec3f,
+    glint: f32,
+    ridge: f32,
+};
+fn burnish(f:Out,du:vec2f,dv:vec2f,x:vec3f,y:vec3f,n:vec3f,hand:bool)->Grain{
+    let base=Grain(n,0.,0.);
+    let gap=g.eye.xyz-f.world;
+    let dist2=dot(gap,gap);
+    let far=select(dist2,0.,hand);
+    let blend=(1.-smoothstep(196.,900.,far))*select(.81,1.,g.weather.w>1.5);
+    if blend<.001 || f.flags.x==0u || (f.flags.y&48u)!=0u{return base;}
+    let det=du.x*dv.y-du.y*dv.x;
+    if abs(det)<.0000000001{return base;}
+    let dx=x*dv.y-y*du.y;
+    let dy=y*du.x-x*dv.x;
+    let cut=textureSampleGrad(slopes,point,f.uv,i32(f.flags.x),du,dv);
+    let carved=(cut.xyw-vec3f(.5019608))*blend;
+    let grain=(dx*(carved.x*inverseSqrt(max(1e-18,dot(dx,dx))))+
+               dy*(carved.y*inverseSqrt(max(1e-18,dot(dy,dy)))))*sign(det);
+    return Grain(normalize(n+grain*.88),cut.b*blend,carved.z);
+}
+fn handlight(dst:vec3f,normal:vec3f,albedo:vec3f)->vec3f{
+    if g.carried.w<.001 {return vec3f(0.);}
+    // The light lives at the eye; every shaded point is already proved
+    // visible along that ray by world depth. Do not light backs of walls.
+    let to_eye=g.eye.xyz-dst;
+    let r2=dot(to_eye,to_eye);
+    if r2>=42.25 {return vec3f(0.);}
+    let facing=sat(dot(to_eye,normal)*inverseSqrt(max(.0025,r2)));
+    let range=(1.-smoothstep(10.,42.25,r2))/(1.+r2*.148);
+    let glow=range*(.35+.65*facing);
+    return g.carried.xyz*glow*(albedo*1.05+vec3f(.035))*(1.-.56*g.viewport.w);
 }
 
 @fragment fn solid(f:Out)->@location(0)vec4f{
@@ -418,6 +506,8 @@ struct Distant {
     let du=dpdx(f.uv);
     let dv=dpdy(f.uv);
     let pixel=abs(du)+abs(dv);
+    let x_axis=dpdx(f.world);
+    let y_axis=dpdy(f.world);
     let sx=dot(du,du);
     let sy=dot(dv,dv);
     let use_u=sx>sy;
@@ -437,6 +527,8 @@ struct Distant {
     let sky=abs(f.n.w);
     let glow=f32(f.flags.y&15u)/15.;
     let held=(f.flags.y&128u)!=0u;
+    let relief=burnish(f,du,dv,x_axis,y_axis,n,held);
+    let faced=relief.slope;
     if held {
         // Rig positions are camera-local. Resolve the real sun into this
         // basis, not the held vertices into a fictitious patch at (0,0,0).
@@ -448,16 +540,18 @@ struct Distant {
         let rim=pow(sat(1.-dot(n,v)),2.8);
         let of_sky=sat(n.y*.5+.5);
         let turn=sat(dot(n,normalize(vec3f(-.51,.72,.44))));
-        let lambert=sat(dot(n,key));
-        let halo=sat(.5+.5*dot(n,key))*(.36+.64*rim);
+        let lambert=sat(dot(faced,key));
+        let halo=sat(.5+.5*dot(faced,key))*(.36+.64*rim);
         let shift=day()*(1.-.83*g.weather.x);
         let light=shift*(.39+.61*occlusion(g.eye.xyz,vec3f(0.,1.,0.)));
         let skywash=mix(vec3f(.46,.51,.69),vec3f(.65,.704,.768),day());
         let bounce=select(skywash,vec3f(.44,.55,.71),cavern());
         let sunbeam=select(gold()*light,vec3f(.18,.32,.4),cavern());
-        let ambient=bounce*(.76+.24*of_sky)+vec3f(.069+turn*.232);
+        let ambient=bounce*(.66+.23*of_sky)+vec3f(.042+turn*.205);
         var handlit=c*(ambient+sunbeam*(lambert*.31+halo*.08));
-        handlit+=sunbeam*rim*halo*.095 + c*rim*.065;
+        handlit+=sunbeam*rim*halo*.052 + c*rim*.048;
+        let reflection=pow(sat(dot(normalize(v+key),faced)),38.);
+        handlit=handlit*(1.+relief.ridge*.57)+relief.glint*reflection*.43*sunbeam;
         let local=select(vec3f(1.,.565,.25),vec3f(.38,.866,1.),cavern());
         handlit+=local*f.color.w*c*.43;
         // Emission is carried by the same four low material bits as placed
@@ -465,16 +559,22 @@ struct Distant {
         if glow>0. {
             let pulse=1.+.043*sin(2.1*g.eye.w+g.foam.z);
             let tint=c/max(.28,max(c.r,max(c.g,c.b)));
-            let glass=(c*(1.07+.146*turn)+tint*.088+vec3f(.031+rim*.05))*pulse;
-            handlit=mix(handlit,glass,sqrt(glow));
+            let pane=smoothstep(.22,.85,dot(c,vec3f(.27,.57,.16)));
+            let glass=(c*(.82+.13*turn)+tint*.072+vec3f(.013+rim*.033))*pulse;
+            handlit=mix(handlit,glass,sqrt(glow)*(.12+.88*pane));
+            let shoulder=max(.0,max(handlit.r,max(handlit.g,handlit.b))-.87);
+            handlit/=(1.+shoulder*.62);
         }
         // Alpha is an internal coverage mask; held items are camera-local.
         return vec4f(handlit,0.);
     }
     let grass=(f.flags.y&48u)!=0u;
     let sunlit=day();
-    let l=max(0.,dot(g.sun.xyz,n));
-    let shade=occlusion(f.world,n);
+    let l=max(0.,dot(g.sun.xyz,faced));
+    var shade=1.;
+    if sunlit>0. && (l>0.||grass||((f.flags.y&64u)!=0u&&n.y>.9&&g.weather.x>.01)) {
+        shade=occlusion(f.world,n);
+    }
     let direct=select(l,.38+.62*l,grass)*shade*sunlit*(1.-g.weather.x*.72);
     let ambient=mix(vec3f(.17,.24,.39),vec3f(.445,.557,.714),sunlit);
     let hemi=(.8+n.y*.2)*(.25+sky*.75);
@@ -502,11 +602,11 @@ struct Distant {
     // and airless grottos dark. A warmer diffuse edge lets copper read as
     // copper instead of another blue chip in a slate face.
     let night=(1.-sunlit)*sky*(1.-.52*g.weather.x);
-    let facing=sat(dot(n,-g.sun.xyz));
+    let facing=sat(dot(faced,-g.sun.xyz));
     let silver=night*(.60+.23*facing+.17*sat(1.-n.y));
     lit+=c*(vec3f(.178,.128,.081)-.039*c)*silver;
     let V=normalize(g.eye.xyz-f.world);
-    let reflectance=pow(max(dot(normalize(V+g.sun.xyz),n),0.),14.);
+    let reflectance=pow(max(dot(normalize(V+g.sun.xyz),faced),0.),14.);
     if grass {
         let back=pow(sat(dot(-V,g.sun.xyz)),4.);
         let pulp=vec3f(1.,.91,.54);
@@ -515,7 +615,11 @@ struct Distant {
     if cavern(){
         lit=c*(vec3f(.32,.43,.68)*(.72+.3*n.y)+vec3f(.17,.21,.3)*sat(dot(n,g.sun.xyz)));
     }
-    lit+=c*hot*f.color.w*.78;
+    let edge_light=dot(faced-n,vec3f(.17,.53,-.25));
+    lit*=max(.68,1.+relief.ridge*.49+edge_light);
+    lit+=gold()*reflectance*reflectance*relief.glint*sunlit*shade*(.21+.38*g.weather.x);
+    lit+=c*hot*f.color.w*.85;
+    lit+=handlight(f.world,faced,c)*(1.-.40*sky*sunlit);
     if glow>0. {
         // Keep the setting around inlaid gems cool: light belongs to
         // bright facets, not the entire square of their parent stone.
@@ -658,30 +762,37 @@ fn depth(uv:vec2f)->f32{
 // Use an unfiltered integer address in the working attachment, not the
 // presentation size. Preserve the complete colour and the coverage channel.
 @fragment fn transfer(s:Sheet)->@location(0)vec4f{
-    return textureLoad(background,vec2i(s.pos.xy),0);
+    let sample=textureLoad(background,vec2i(s.pos.xy),0);
+    return vec4f(sample.rgb,1.);
 }
 
 @fragment fn sea(f:Out)->@location(0)vec4f{
     let uv=f.pos.xy/g.viewport.xy;
     if f.pos.z>=depth(uv){discard;}
     let p=f.world;
+    // A missing chart neighbour is *unknown*, not an air pocket. Never
+    // display an artificial wall between two open-water columns. Actual
+    // steps, runoff, falls and placed ceilings are independent of this guard.
+    if f.n.y<.5 && p.y+g.region.y<g.optics.w && f.color.z<.001 &&
+       all(abs(f.color.xy*255.-vec2f(128.))<vec2f(.51)) &&
+       !detailed(vec2i(floor(p.xz+f.n.xz*.25))) {discard;}
     let t=g.eye.w;
-    let v=normalize(g.eye.xyz-p);
-    let wave=ocean_noise(p.xz*.87+vec2f(-t*.29,t*.17)+g.tide.xy)-.5;
     let raining=select(0.,g.weather.x,(f.flags.y&64u)!=0u);
-    let chop=ocean_noise(p.xz*2.9+vec2f(t*.42,-t*.54)+g.tide.zw)-.5;
-    let ripple=vec2f(sin(p.x*.62+t*1.35+p.z*1.71+wave*2.3+g.phase.z),cos(p.z*.49+t*1.17+p.x*1.45+chop*1.44+g.phase.w))*.76;
-    let n=normalize(f.n.xyz+vec3f(ripple.x+wave,.01,ripple.y+chop)*(.058+.057*raining));
-    let into=normalize(p-g.eye.xyz);
+    let gap=p-g.eye.xyz;
+    let surface=breaker(p,f.n.xyz,gap,raining);
+    let wave=surface.open;
+    let chop=surface.chop;
+    let ripple=surface.refraction;
+    let n=surface.n;
+    let into=normalize(gap);
     let refl=reflect(into,n);
-    let fres=pow(1.-sat(abs(dot(v,n))),3.1);
-    let near_surface=1.-smoothstep(8.,30.,distance(p,g.eye.xyz));
+    let near_surface=1.-smoothstep(8.,30.,length(gap));
     // Suppress screen-space shearing on long reflected shorelines. Keep
     // the refracted waterline in the framebuffer at a steep approach.
     let uvp=clamp(uv+ripple*(.00052+.00185*near_surface),vec2f(.0005),vec2f(.9995));
     let q=select(uv,uvp,depth(uvp)>f.pos.z);
     let behind=unproject(q,depth(q));
-    let thick=min(length(behind-p),16.);
+    let thick=select(min(length(behind-p),16.),16.,shallow_map(q));
     let clear=exp(-thick*.48);
     var mirror=sky_colour(refl);
     // March against the opaque depth buffer; never reflect other water.
@@ -705,7 +816,9 @@ fn depth(uv:vec2f)->f32{
                     let mid=proj.xy/proj.w*vec2f(.5,-.5)+.5;
                     if depth(mid)<proj.z/proj.w{b=m;refined=mid;}else{a=m;}
                 }
-                let dist=length(b-unproject(refined,depth(refined)));
+                let bank=unproject(refined,depth(refined));
+                if shallow_map(refined){break;}
+                let dist=length(b-bank);
                 let fade=sat((.5-max(abs(refined.x-.5),abs(refined.y-.5)))*12.);
                 mirror=mix(mirror,reads(refined),fade*(1.-smoothstep(.22+step_size*.6,step_size*4.,dist))*.94);break;
             }
@@ -713,10 +826,7 @@ fn depth(uv:vec2f)->f32{
     }
     let shadow=occlusion(p,n);
     let d=day();
-    let deep=select(vec3f(.023,.274,.392),vec3f(.08,.15,.348),cavern());
-    let shallow=select(vec3f(.183,.692,.624),vec3f(.066,.61,.702),cavern());
-    var base=mix(deep,shallow,sat(clear*.93+f.color.w*.55+wave*.066));
-    base*= (.66+.34*shadow)*(.36+.64*d);
+    var base=pelagic(clear,f.color.w*.55+wave*.066,shadow);
     // Red disappears first. A small crossing of two phase-locked waves
     // lays a soft moving caustic only on the visible, sunlit shallows.
     let floor_colour=reads(q)*mix(vec3f(.42,.82,.86),vec3f(.96,1.,.97),clear);
@@ -724,10 +834,7 @@ fn depth(uv:vec2f)->f32{
     let crossing=1.-smoothstep(.0,.045,abs(wave+.59*chop-.067));
     let projected=floor_colour*(1.+.118*crossing*sunlit);
     base=mix(base,projected,.76*clear);
-    let glint=pow(max(0.,dot(refl,g.sun.xyz)),370.);
-    let streak=pow(max(0.,dot(refl,g.sun.xyz)),32.);
-    var result=mix(base,mirror,.082+.71*fres);
-    result+=gold()*(glint*.93+streak*.068)*shadow*d*(1.-.73*raining);
+    var result=sheen(base,mirror,into,n,refl,shadow,raining);
     let foam=(1.-smoothstep(.27,.55,thick+.08*wave))*(.4+.28*chop);
     result=mix(result,vec3f(.78,.97,.93),foam*(.41+.36*shadow)*(.32+.68*d));
     // Only the simulated surface carries a current. Two overlapping drifts

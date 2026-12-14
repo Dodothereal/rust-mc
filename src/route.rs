@@ -94,6 +94,7 @@ struct Voyage {
     garden_log: Option<String>,
     sound: crate::audio::Track,
     strike: bool,
+    helm: bool,
     dry: bool,
     testing_recovery: bool,
     pace: Option<Pacing>,
@@ -721,6 +722,20 @@ impl Voyage {
                 && planar(self.c.g.player.p).distance(start) > 0.49 * start.distance(to)
             {
                 self.still(name)?;
+                // Switch while W remains down. Do not spend a simulation
+                // step on the event: the reference course stays aligned.
+                if self.helm {
+                    let enabled = self.c.g.log.marks == 0;
+                    ensure!(self.c.g.prefs.hints != enabled && self.c.g.log.aboard);
+                    self.c.physical_key(F2, true);
+                    self.c.physical_key(F2, false);
+                    ensure!(self.c.g.prefs.hints == enabled && self.c.g.keys.has(KeyW));
+                    self.note(if enabled {
+                        "F2 on before next frame"
+                    } else {
+                        "F2 off before next frame"
+                    });
+                }
                 photo = None;
             }
         }
@@ -784,6 +799,13 @@ impl Voyage {
         self.c.physical_key(KeyW, false);
         self.c.physical_key(Space, false);
         self.note("Down to the channel");
+        if self.helm {
+            ensure!(!self.c.g.prefs.hints && self.c.g.pack.active().kind == Skiff);
+            self.dry = false;
+            prewarm(&mut self.c);
+            self.c.g.cues.clear();
+            self.note("Helm excerpt begins next frame. The preceding expedition steps ran without image output.");
+        }
         self.turn(vec3(11.5, 5.88, -35.5), 12)?;
         self.c.button(Right, true);
         self.tick()?;
@@ -812,6 +834,18 @@ impl Voyage {
         self.tap(KeyV)?;
         self.rest(14)?;
         self.answer(1)?;
+        if self.helm {
+            ensure!(
+                self.c.g.log.aboard
+                    && self.c.g.log.marks == 3
+                    && !self.c.g.prefs.hints
+                    && self.c.g.log.sailed > 45.
+            );
+            self.note(
+                "Helm excerpt complete: two lights, both camera views, controls on then off.",
+            );
+            return Ok(());
+        }
         self.set_course(vec2(-29., -57.), 2.3, Some("from-the-deck"))?;
         self.tap(KeyV)?;
         self.set_course(BUOYS[2], 3.7, Some("west-channel"))?;
@@ -1633,7 +1667,9 @@ pub fn review(folder: &Path, mode: &str) -> Result<()> {
     let rain = matches!(mode, "--rain-check" | "--rain-review" | "--rain-film");
     let measure = mode == "--kit-stream";
     let kit = measure || matches!(mode, "--kit-check" | "--kit-review" | "--kit-film");
-    let dry = mode == "--kit-check"
+    let helm = matches!(mode, "--helm-film" | "--helm-review");
+    let dry = helm
+        || mode == "--kit-check"
         || mode == "--rain-check"
         || mode == "--watch-check"
         || mode == "--reel-check"
@@ -1645,6 +1681,7 @@ pub fn review(folder: &Path, mode: &str) -> Result<()> {
         || sight;
     let chart = mode == "--chart-film";
     let film = strike
+        || mode == "--helm-film"
         || mode == "--kit-film"
         || mode == "--rain-film"
         || mode == "--watch-film"
@@ -1659,7 +1696,14 @@ pub fn review(folder: &Path, mode: &str) -> Result<()> {
     if film && io::stdout().is_terminal() {
         bail!("Pipe --film to an encoder accepting 1280×720 RGBA at 30 fps.")
     }
-    std::fs::create_dir_all(folder)?;
+    if helm {
+        if let Some(parent) = folder.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::create_dir(folder).context("Use a new folder for the skiff recording.")?;
+    } else {
+        std::fs::create_dir_all(folder)?;
+    }
     let boot = std::time::Instant::now();
     let mut c = if landfall || post || reel || watch || rain || kit {
         let path = folder.join("charted-shelves");
@@ -1705,6 +1749,7 @@ pub fn review(folder: &Path, mode: &str) -> Result<()> {
         garden_log: rain.then(String::new),
         sound: Default::default(),
         strike,
+        helm,
         dry,
         testing_recovery: false,
         pace: None,
@@ -1725,7 +1770,7 @@ pub fn review(folder: &Path, mode: &str) -> Result<()> {
         v.chart_proof()
     } else {
         v.run().and_then(|_| {
-            if strike {
+            if strike || helm {
                 return Ok(());
             }
             if excerpt {

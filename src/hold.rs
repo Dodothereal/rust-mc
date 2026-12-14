@@ -56,6 +56,21 @@ impl Motion {
     pub fn swap_distance(&self) -> Option<f32> {
         self.retired.map(|(_, u)| (2. * u - 1.).abs())
     }
+    /// A hand-held flame casts into the visible field only. Follow the
+    /// model on this wrist, including the swap's hidden trough. A powered
+    /// device has to be placed; a loose hearth cannot burn in the pack.
+    pub fn radiance(&self, choice: Kind) -> glam::Vec3 {
+        let k = self.model(choice);
+        let tint = match k {
+            Lamp | PearlShade | Amber => glam::vec3(1., 0.584, 0.221),
+            BlueShade | SeaGlass | Glint => glam::vec3(0.282, 0.840, 1.),
+            MilkGlass | Pearl => glam::vec3(0.824, 0.923, 1.),
+            Glowcap => glam::vec3(0.382, 1., 0.664),
+            _ => return glam::Vec3::ZERO,
+        };
+        let x = (self.swap_distance().unwrap_or(1.) * 1.52).min(1.);
+        tint * ((f32::from(k.glow()) / 15.).powi(2) * x * x * (3. - 2. * x))
+    }
     pub fn begin(&mut self, cue: Gesture, k: Kind) {
         self.retired = None;
         self.strike = None;
@@ -117,6 +132,24 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flame_tracks_the_visible_model_and_follows_the_pocket() {
+        let mut m = Motion::default();
+        for k in [Hearth, LensOn, Beacon, Air, Pick, Boards] {
+            assert_eq!(m.radiance(k), glam::Vec3::ZERO);
+        }
+        let warm = m.radiance(Lamp);
+        let cool = m.radiance(BlueShade);
+        assert!(warm.x > warm.z && cool.z > cool.x);
+        m.exchange(Lamp);
+        assert_eq!(m.radiance(BlueShade), warm);
+        m.step(0.125, false, 0.);
+        assert_eq!(m.radiance(BlueShade), glam::Vec3::ZERO);
+        m.step(0.125, false, 0.);
+        assert_eq!(m.radiance(BlueShade), cool);
+        m.strike(BlueShade);
+        assert_eq!(m.radiance(BlueShade), glam::Vec3::ZERO);
+    }
     #[test]
     fn real_slot_is_never_delayed_by_a_change_or_rapid_second_use() {
         let mut m = Motion::default();

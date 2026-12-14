@@ -23,6 +23,18 @@ mod stowage;
 
 pub const HOME: Vec3 = Vec3::new(0.5, 16.001, 5.5);
 pub const STEP: f32 = 1. / 120.;
+// Keep the initial routes byte-for-byte identical. Beyond 1024 s an f32
+// age visibly changes cadence, and at 262144 s a single tick vanishes.
+fn advance_age(age: &mut f32, carry: &mut f64, dt: f32) {
+    if age.abs() < 1024. {
+        *age += dt;
+        *carry = 0.;
+    } else {
+        let exact = f64::from(*age) + *carry + f64::from(dt);
+        *age = exact as f32;
+        *carry = exact - f64::from(*age);
+    }
+}
 const HALF: f32 = 0.294;
 const HEIGHT: f32 = 1.77;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -463,7 +475,13 @@ pub struct Game {
     pub pending_save: bool,
     pub pending_title: bool,
     pub during_title: bool,
+    // Recorded chart age is descriptive only. Above 2^18 seconds an f32
+    // can no longer resolve a 120 Hz tick. Never schedule writes from it.
     pub last_save: f32,
+    pub(crate) save_steps: u16,
+    // Preserve the fraction below one representable age quantum. These
+    // tails are transient; the v16 format still stores one f32 age.
+    age_carry: [f64; 2],
     pub whistle: f32,
     pub solved: bool,
     pub log: crate::pilotage::Logbook,
@@ -577,6 +595,8 @@ impl Game {
             pending_title: false,
             during_title: false,
             last_save: 0.,
+            save_steps: 0,
+            age_carry: [0.; 2],
             whistle: 0.,
             solved: false,
             log: Default::default(),
@@ -633,6 +653,7 @@ impl Game {
             keel: [0.; 4],
             trail: self.wake.trail,
             lamp: self.gallery(),
+            carried: [0.; 4],
             companion: [0.; 4],
             forward: p.look(),
             fov: self.prefs.fov as f32 + p.sprint * 5. - 3. * p.crouch,
@@ -659,6 +680,14 @@ impl Game {
             view.water = 0.;
         } else if self.keys.has(KeyC) && self.pane == Pane::Play {
             view.fov = 28.;
+        }
+        if !self.during_title {
+            let main = self.motion.radiance(self.pack.active().kind);
+            let spare = self
+                .support
+                .radiance(self.pack.gear[crate::wardrobe::LEFT].kind);
+            let mix = (main + spare).min(Vec3::splat(1.20));
+            view.carried = mix.extend(mix.max_element()).to_array();
         }
         if !self.during_title
             && let Some(s) = self.post
@@ -2271,12 +2300,15 @@ impl Game {
         self.damage(impact);
     }
     fn fixed(&mut self, dt: f32) {
-        self.time += dt;
+        advance_age(&mut self.time, &mut self.age_carry[0], dt);
         if self.during_title {
             self.swim_wild(dt);
             return;
         }
-        self.played += dt;
+        advance_age(&mut self.played, &mut self.age_carry[1], dt);
+        // Count only active steps. Title, pause, inventory and the night
+        // watch must not advance this; a portal can defer a due write.
+        self.save_steps = self.save_steps.saturating_add(1);
         self.clock = (self.clock + dt / 920.).fract();
         self.refresh_weather();
         self.hurt = (self.hurt - dt * 1.62).max(0.);
@@ -2345,7 +2377,7 @@ impl Game {
         self.swim_wild(dt);
         self.post_step();
         self.wild_step();
-        if self.played - self.last_save > 35. {
+        if self.save_steps >= 35 * 120 {
             self.pending_save = true;
         }
     }

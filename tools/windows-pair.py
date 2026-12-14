@@ -194,6 +194,67 @@ def verify(source, mac, win, audit):
                 scope="Build and embedded-asset comparison. Not an interactive test or Windows execution.")
 
 
+def submitted_frames(probe, blob):
+    """Only stdout from the visible probe can show complete queue presentation."""
+    codec = "utf-16" if blob.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    candidates = [s for s in blob.decode(codec).splitlines() if "native window check" in s.lower()]
+    check(len(candidates) == 1, f"{probe}: need exactly one native window result")
+    status = re.fullmatch(
+        r"Native window check: ([0-8])/8 presented; ([0-8]) offscreen fallback\. "
+        r"No user save or pointer capture\.", candidates[0])
+    check(status, f"{probe}: malformed window result")
+    presented, fallback = map(int, status.groups())
+    check(presented + fallback == 8, f"{probe}: inconsistent frame total")
+    visible = probe == "--present-smoke"
+    check(visible or probe == "--window-smoke", "Unexpected window probe")
+    check(not visible or presented == 8,
+          f"{probe}: only {presented}/8 presented, {fallback} offscreen fallback")
+    return dict(requested_visible=visible, presented=presented, offscreen=fallback,
+                coverage="presentation queue" if visible else "hidden render only")
+
+
+def presentation(pair_path, folder):
+    """Reconcile smoke receipts; not an attestation of host or monitor output."""
+    def unique(pairs):
+        data = dict(pairs)
+        check(len(data) == len(pairs), "Duplicate evidence field")
+        return data
+
+    def read(name):
+        path = folder / name
+        check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 4*1024*1024,
+              f"Missing or unsuitable {name}")
+        return path.read_bytes()
+
+    pair = json.loads(pair_path.read_bytes(), object_pairs_hook=unique)
+    report = json.loads(read("windows-smoke.json"), object_pairs_hook=unique)
+    check(pair.get("windows_arch") == "x86_64" and pair.get("source_identity") is True
+          and report.get("arch") == "AMD64", "Need an AMD64 smoke and a verified package pair")
+    for name in ("zip_sha256", "exe_sha256"):
+        expected = pair.get("windows_" + name)
+        check(re.fullmatch("[a-f0-9]{64}", expected or "")
+              and report.get(name, "").lower() == expected, f"Wrong Windows {name}")
+    rows = report.get("checks")
+    labels = ["--help", "--window-smoke", "--present-smoke"]
+    check(isinstance(rows, list) and [r.get("test") for r in rows] in
+          (labels, labels + ["--audio-smoke"]), "Incomplete, duplicate or unexpected probes")
+    surfaces = {}
+    for row in rows:
+        probe = row["test"]
+        check(type(row.get("exit")) is int and row["exit"] == 0, f"{probe}: process did not succeed")
+        for field, suffix in (("stderr", ".err"), ("stdout", ".out")):
+            blob = read(probe + suffix)
+            check(row.get(field + "_sha256", "").lower() == digest(blob),
+                  f"{probe}: {field} log digest mismatch")
+            if field == "stdout" and probe in labels[1:]:
+                actual = submitted_frames(probe, blob)
+                check(json.dumps(row.get("surface"), sort_keys=True) ==
+                      json.dumps(actual, sort_keys=True), f"{probe}: receipt disagrees with log")
+                surfaces[probe] = actual
+    return dict(windows_zip_sha256=pair["windows_zip_sha256"], surfaces=surfaces,
+                scope="Logs agree on queue submission. Not host attestation, displayed frames or FPS.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -205,12 +266,17 @@ def main():
     v = sub.add_parser("verify", help="Check a frozen source, both ZIPs and Windows audit")
     for arg in ("source", "mac", "win", "audit"):
         v.add_argument(arg, type=Path)
+    w = sub.add_parser("presentation", help="Reconcile real Windows smoke receipts with a trusted package pair")
+    w.add_argument("pair", type=Path)
+    w.add_argument("directory", type=Path)
     args = parser.parse_args()
     if args.action == "stamp":
         print(marker(files(args.source)))
         return
     if args.action == "pcm":
         result = compare(args.first, args.second)
+    elif args.action == "presentation":
+        result = presentation(args.pair, args.directory)
     else:
         result = verify(args.source, args.mac, args.win, args.audit)
     print(json.dumps(result, indent=2, sort_keys=True))

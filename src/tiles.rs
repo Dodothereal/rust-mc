@@ -11,6 +11,8 @@ use crate::{
 #[cfg(test)]
 #[path = "brush_proof.rs"]
 mod brush_proof;
+#[path = "cut_grain.rs"]
+mod grain;
 #[path = "workshop_tiles.rs"]
 mod workshop;
 
@@ -539,22 +541,10 @@ fn joinery(k: Kind, top: bool, x: i32, y: i32) -> [u8; 4] {
     shade(c, b)
 }
 
-pub fn create_array(gpu: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
-    use wgpu::*;
-    let tex = gpu.create_texture(&TextureDescriptor {
-        label: Some("Cairncurrent hand-cut material library"),
-        size: Extent3d {
-            width: EDGE,
-            height: EDGE,
-            depth_or_array_layers: LAYERS,
-        },
-        mip_level_count: MIPS,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm,
-        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
+pub fn create_array(
+    gpu: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> (wgpu::TextureView, wgpu::TextureView) {
     let mut level = Vec::<[u8; 4]>::with_capacity((EDGE * EDGE * LAYERS) as usize);
     for top in [false, true] {
         for &k in ALL {
@@ -585,8 +575,62 @@ pub fn create_array(gpu: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureVie
         }
     }
     debug_assert_eq!(level.len(), (EDGE * EDGE * LAYERS) as usize);
-    for mip in 0..MIPS {
-        let d = EDGE >> mip;
+
+    let mut pressed = Vec::with_capacity(level.len() / 4);
+    let design = ALL
+        .iter()
+        .copied()
+        .map(|k| (k, false))
+        .chain(
+            ALL.iter()
+                .copied()
+                .filter(|&k| has_lid(k))
+                .map(|k| (k, true)),
+        )
+        .chain(SUPPLEMENTS.iter().copied())
+        .chain(QUARTETS.into_iter().flat_map(|k| [(k, false); 2]));
+    for ((k, top), layer) in design.zip(level.as_chunks::<{ (EDGE * EDGE) as usize }>().0) {
+        grain::relief(k, top, layer, &mut pressed);
+    }
+    assert_eq!(pressed.len(), level.len() / 4);
+    (
+        publish(gpu, queue, level, false),
+        publish(gpu, queue, pressed, true),
+    )
+}
+
+fn publish(
+    gpu: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mut level: Vec<[u8; 4]>,
+    pressed: bool,
+) -> wgpu::TextureView {
+    use wgpu::*;
+    let (edge, mips) = if pressed {
+        (EDGE / 2, MIPS - 1)
+    } else {
+        (EDGE, MIPS)
+    };
+    let tex = gpu.create_texture(&TextureDescriptor {
+        label: Some(if pressed {
+            "Pressed material slopes"
+        } else {
+            "Cairncurrent hand-cut material library"
+        }),
+        size: Extent3d {
+            width: edge,
+            height: edge,
+            depth_or_array_layers: LAYERS,
+        },
+        mip_level_count: mips,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8Unorm,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for mip in 0..mips {
+        let d = edge >> mip;
         queue.write_texture(
             TexelCopyTextureInfo {
                 texture: &tex,
@@ -609,11 +653,19 @@ pub fn create_array(gpu: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureVie
         if d == 1 {
             break;
         }
-        let mut next = vec![];
+        let mut next = Vec::with_capacity(level.len() / 4);
         for l in 0..LAYERS {
             for y in 0..d / 2 {
                 for x in 0..d / 2 {
                     let at = |u: u32, v: u32| level[((l * d + y * 2 + v) * d + x * 2 + u) as usize];
+                    if pressed {
+                        // Direction, polish and rim are independent channels.
+                        let four = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
+                        next.push(std::array::from_fn(|i| {
+                            ((four.iter().map(|p| u16::from(p[i])).sum::<u16>() + 2) / 4) as u8
+                        }));
+                        continue;
+                    }
                     let mut c = [0u32; 4];
                     for px in [at(0, 0), at(1, 0), at(1, 1), at(0, 1)] {
                         for i in 0..3 {

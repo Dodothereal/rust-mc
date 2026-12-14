@@ -448,7 +448,8 @@ impl Canvas<'_> {
     pub(super) fn pilot_hud(&self, dial: Pos2) {
         let g = self.g;
         let here = planar(g.player.p);
-        if g.world.realm == Realm::Orchard
+        if g.prefs.hints
+            && g.world.realm == Realm::Orchard
             && g.world.edition.repaired()
             && (here.y + 16.5).abs() < 4.
             && (15.0..24.5).contains(&here.x)
@@ -506,7 +507,8 @@ impl Canvas<'_> {
             );
         }
         if !g.log.aboard {
-            if !g.creative
+            if g.prefs.hints
+                && !g.creative
                 && g.world.realm == Realm::Sound
                 && !g.bearings.abroad
                 && g.pack.active().kind == Skiff
@@ -520,7 +522,9 @@ impl Canvas<'_> {
             }
             return;
         }
-        let r = rect(21., 22., 231., 119.);
+        // Heading and underway state are navigation, not a tutorial. Keep
+        // both readable when the optional controls strip is turned off.
+        let r = rect(21., 22., 231., if g.prefs.hints { 119. } else { 62. });
         self.fill(r, alpha(DARK, 215));
         self.line(
             r.left_top() + v(11., 0.),
@@ -570,6 +574,9 @@ impl Canvas<'_> {
             16.,
             JADE,
         );
+        if !g.prefs.hints {
+            return;
+        }
         self.text(
             x,
             y + 48.,
@@ -600,6 +607,261 @@ impl Canvas<'_> {
 mod tests {
     use super::*;
     use winit::keyboard::KeyCode::*;
+    struct Screen {
+        ctx: egui::Context,
+        j: Journal,
+        size: [u32; 2],
+    }
+    impl Screen {
+        fn new(size: [u32; 2]) -> Self {
+            Self {
+                ctx: Default::default(),
+                j: Journal::default(),
+                size,
+            }
+        }
+        fn read(&mut self, g: &mut Game) -> Vec<String> {
+            let frame = self.j.draw(&self.ctx, g, self.size);
+            let labels = frame
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+            frame.drop_without_applying_deltas();
+            labels
+        }
+        fn click(&mut self, g: &mut Game, action: Action) {
+            self.read(g);
+            let centre = self
+                .j
+                .hits
+                .iter()
+                .find(|p| p.1 == action)
+                .expect("painted control")
+                .0
+                .center();
+            self.j.pointer = [centre.x * self.j.scale, centre.y * self.j.scale];
+            g.hover = self.j.hit();
+            assert_eq!(g.hover, action);
+            g.click(true, true);
+            g.click(true, false);
+        }
+        fn toggle(&mut self, g: &mut Game) {
+            let before = g.prefs.hints;
+            tap(g, Escape);
+            assert_eq!(g.pane, Pane::Pause);
+            self.click(g, Action::Settings);
+            assert_eq!(g.pane, Pane::Settings);
+            self.click(g, Action::Hints);
+            assert_ne!(g.prefs.hints, before);
+            tap(g, Escape);
+            assert_eq!(g.pane, Pane::Pause);
+            tap(g, Escape);
+            assert_eq!(g.pane, Pane::Play);
+        }
+        fn sailing(&mut self, g: &mut Game, tips: bool, mode: &str, course: &str) {
+            assert!(g.log.aboard);
+            assert_eq!(g.prefs.hints, tips);
+            let labels = self.read(g);
+            for expected in [mode, course, "0.0 m/s", "N", "E", "S", "W"] {
+                assert!(
+                    labels.iter().any(|s| s == expected),
+                    "missing {expected} in {labels:?}"
+                );
+            }
+            assert!(labels.iter().any(|s| s.contains("°  /  ")));
+            for controls in [
+                "W / S",
+                "A / D",
+                "Shift   Brake",
+                "Space   Reef",
+                "V   View",
+                "Right   Fold",
+            ] {
+                assert_eq!(
+                    labels.iter().any(|s| s.contains(controls)),
+                    tips,
+                    "{controls}: {labels:?}"
+                );
+            }
+            assert_eq!(g.pack.count(Skiff), 1);
+        }
+    }
+    fn tap(g: &mut Game, code: winit::keyboard::KeyCode) {
+        g.press(code, true);
+        g.press(code, false);
+    }
+    fn secondary(g: &mut Game) {
+        g.click(false, true);
+        g.click(false, false);
+    }
+    #[test]
+    fn quiet_voyage_keeps_the_compass_speed_and_real_course_after_reopen() -> anyhow::Result<()> {
+        use crate::{pack::Pack, save, terrain::SEED};
+        for size in [[640, 380], [1024, 640], [1920, 1080]] {
+            let base = save::fixture("tips")?;
+            let mut s = Screen::new(size);
+            let mut g = Game::new(SEED, false);
+            g.pack = Pack::blank();
+            g.pack.slots[0] = Stack::new(Skiff, 1);
+            g.player.p = glam::vec3(0.5, 4., -25.5);
+            g.log.pin = Some([4, -17]);
+            g.notice = 0.;
+            for expected in [false, true] {
+                assert_eq!(g.prefs.hints, expected);
+                let labels = s.read(&mut g);
+                assert_eq!(
+                    labels.iter().any(|s| s.contains("Swim out")),
+                    expected,
+                    "{labels:?}"
+                );
+                if !expected {
+                    tap(&mut g, F2);
+                }
+            }
+            secondary(&mut g);
+            s.sailing(&mut g, true, "FULL SAIL", "Course pinned");
+            tap(&mut g, F2);
+            assert!(g.notice > 0.);
+            assert_eq!(g.toast, "Under sail");
+            s.sailing(&mut g, false, "FULL SAIL", "Course pinned");
+            for tips in [false, true, false] {
+                save::write(&base, &mut g)?;
+                let mut reloaded = Game::new(56, false);
+                save::start(&base, &mut reloaded, false)?;
+                assert_eq!(reloaded.log.pin, Some([4, -17]));
+                assert_eq!(reloaded.pane, Pane::Play);
+                g = reloaded;
+                s.sailing(&mut g, tips, "FULL SAIL", "Course pinned");
+                s.toggle(&mut g);
+                s.sailing(&mut g, !tips, "FULL SAIL", "Course pinned");
+            }
+            tap(&mut g, F2);
+            tap(&mut g, Space);
+            s.sailing(&mut g, false, "REEFED", "Course pinned");
+            g.player.p.x = BUOYS[0].x;
+            g.player.p.z = BUOYS[0].y;
+            s.sailing(&mut g, false, "REEFED", "F   ·   Sound East Spit");
+            secondary(&mut g);
+            assert!(!g.log.aboard);
+            assert_eq!(g.toast, "Skiff folded.");
+            assert_eq!(g.pack.count(Skiff), 1);
+            std::fs::remove_dir_all(&base)?;
+        }
+        Ok(())
+    }
+    #[test]
+    fn orchard_hint_never_leaks_into_navigation_only_mode() {
+        let mut g = Game::new(crate::terrain::SEED, false);
+        g.world.cross(Realm::Orchard, glam::ivec2(1, -2));
+        g.arrivals = 0.;
+        let mut s = Screen::new([640, 380]);
+        for (height, instruction) in [(20., "saffron steps"), (21., "Hold Shift. Back")] {
+            g.player.p = glam::vec3(17., height, -16.5);
+            for visible in [false, true, false] {
+                if visible != g.prefs.hints {
+                    tap(&mut g, F2);
+                }
+                let labels = s.read(&mut g);
+                assert_eq!(
+                    labels.iter().any(|l| l.contains(instruction)),
+                    visible,
+                    "{labels:?}"
+                );
+                assert!(labels.iter().any(|l| l == "N"));
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "Set CAIRNCURRENT_SAIL_DIR to a fresh folder for matched GPU controls."]
+    fn helm_off_does_not_cover_the_water_or_remove_instruments() -> anyhow::Result<()> {
+        use crate::{client::Client, pack::Pack, proof, render, terrain::SEED};
+        use anyhow::{Context, ensure};
+        use std::{fs, path::PathBuf};
+        use winit::event::MouseButton;
+        let dir = PathBuf::from(
+            std::env::var_os("CAIRNCURRENT_SAIL_DIR").context("need a fresh fixture folder")?,
+        );
+        fs::create_dir(&dir)?;
+        for (w, h) in [(640, 380), (1280, 720), (1920, 1080)] {
+            let mut c = proof::memory(w, h)?;
+            c.g = Game::new(SEED, false);
+            c.g.pack = Pack::blank();
+            c.g.pack.slots[0] = Stack::new(Skiff, 1);
+            c.g.player.p = glam::vec3(0.5, 4., -25.5);
+            c.g.log.pin = Some([4, -17]);
+            c.g.notice = 0.;
+            c.advance_hits();
+            c.button(MouseButton::Right, true);
+            c.button(MouseButton::Right, false);
+            ensure!(c.g.log.aboard && !c.g.prefs.hints);
+            proof::prewarm(&mut c);
+            let capture = |c: &mut Client, name: &str| -> anyhow::Result<Vec<u8>> {
+                let t = c.r.picture();
+                c.draw(&t.create_view(&Default::default()));
+                let frame = c.r.pixels(&t)?;
+                render::png(&dir.join(format!("{w}-{name}.png")), w, h, &frame)?;
+                Ok(frame)
+            };
+            let press = |c: &mut Client, key| {
+                c.physical_key(key, true);
+                c.physical_key(key, false);
+            };
+            let quiet = capture(&mut c, "quiet")?;
+            press(&mut c, F2);
+            ensure!(c.g.prefs.hints);
+            let legend = capture(&mut c, "instructions")?;
+            press(&mut c, F2);
+            ensure!(!c.g.prefs.hints);
+            let again = capture(&mut c, "off-again")?;
+            press(&mut c, KeyH);
+            ensure!(c.g.map_off);
+            let bare = capture(&mut c, "hud-hidden")?;
+            let delta = |a: &[u8], b: &[u8], x0: f32, x1: f32, y0: f32, y1: f32| -> usize {
+                let px = |p: f32| (p * c.journal.scale).round() as u32;
+                let mut n = 0;
+                for y in px(y0)..px(y1) {
+                    for x in px(x0)..px(x1) {
+                        let j = ((y * w + x) * 4) as usize;
+                        n += usize::from(a[j..j + 3] != b[j..j + 3]);
+                    }
+                }
+                n
+            };
+            // Sample inside each slab, not over the one-pixel outer bevel.
+            let slab = |a: &[u8], b: &[u8]| delta(a, b, 24., 248., 89., 138.);
+            let status = |a: &[u8], b: &[u8]| delta(a, b, 24., 248., 27., 78.);
+            let width = w as f32 / c.journal.scale;
+            let dial = |a: &[u8], b: &[u8]| delta(a, b, width - 100., width - 32., 33., 96.);
+            ensure!(
+                slab(&quiet, &bare) == 0 && slab(&again, &bare) == 0,
+                "overlay persists at {w}"
+            );
+            ensure!(slab(&legend, &bare) > 1000, "missing legend at {w}");
+            ensure!(
+                status(&quiet, &bare) > 900 && dial(&quiet, &bare) > 400,
+                "instruments lost at {w}"
+            );
+            ensure!(
+                status(&quiet, &legend) == 0 && dial(&quiet, &legend) == 0,
+                "instruments changed at {w}"
+            );
+            ensure!(status(&quiet, &again) == 0 && dial(&quiet, &again) == 0);
+            eprintln!(
+                "{w}×{h}: covered water {} → {}; status {} compass {} pixels",
+                slab(&legend, &bare),
+                slab(&quiet, &bare),
+                status(&quiet, &bare),
+                dial(&quiet, &bare)
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn actual_chart_draw_routes_rows_squares_and_overlapping_medallions_at_five_scales() {
         let mut game = Game::new(crate::terrain::SEED, false);

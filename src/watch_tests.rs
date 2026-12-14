@@ -515,15 +515,7 @@ fn mining_a_marked_berth_cuts_the_mark_no_matter_who_replaces_it() {
 struct Record(PathBuf);
 impl Record {
     fn new() -> anyhow::Result<Self> {
-        let p = PathBuf::from("target").join(format!(
-            "watch-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_nanos()
-        ));
-        std::fs::create_dir(&p)?;
-        Ok(Self(p))
+        Ok(Self(save::fixture("watch")?))
     }
     fn cycle(&self, g: &mut Game, state: Pane) -> anyhow::Result<()> {
         let kit = g.pack.slots.clone();
@@ -545,6 +537,70 @@ impl std::ops::Drop for Record {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+#[test]
+fn same_tick_watch_and_reel_shelves_are_exclusive_and_leave_stale_entries_untouched()
+-> anyhow::Result<()> {
+    use std::{collections::HashSet, fs, sync::Barrier, thread};
+    let root = Record::new()?;
+    for family in ["watch", "reel"] {
+        let base = root.0.join(family).join("target");
+        assert!(!base.exists());
+        let stamp = 42;
+        let stem = format!("{family}-{}-{stamp}", std::process::id());
+        let prior = save::reserve_fixture(&base, family, stamp)?;
+        assert_eq!(prior, base.join(&stem));
+        let note = prior.join("occupied");
+        let file = base.join(format!("{stem}-1"));
+        fs::write(&note, b"earlier test")?;
+        fs::write(&file, b"foreign file")?;
+        let gate = Barrier::new(8);
+        let records = thread::scope(|s| {
+            let jobs: Vec<_> = (0..8)
+                .map(|_| {
+                    s.spawn(|| {
+                        gate.wait();
+                        save::reserve_fixture(&base, family, stamp).map(Record)
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|job| job.join().unwrap())
+                .collect::<std::io::Result<Vec<_>>>()
+        })?;
+        let paths: HashSet<_> = records.iter().map(|r| r.0.clone()).collect();
+        assert_eq!(paths.len(), 8);
+        assert!(!paths.contains(&prior) && !paths.contains(&file));
+        for record in &records {
+            assert!(fs::read_dir(&record.0)?.next().is_none());
+            fs::write(record.0.join("occupied"), b"own test")?;
+        }
+        drop(records);
+        assert!(paths.iter().all(|p| !p.exists()));
+        assert_eq!(fs::read(note)?, b"earlier test");
+        assert_eq!(fs::read(&file)?, b"foreign file");
+        assert!(save::reserve_fixture(&file, family, stamp).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn exhausted_test_shelf_never_claims_an_occupied_path() -> anyhow::Result<()> {
+    use std::{fs, io::ErrorKind};
+    let root = Record::new()?;
+    let stem = format!("watch-{}-33", std::process::id());
+    fs::create_dir(root.0.join(&stem))?;
+    for i in 1..128 {
+        fs::create_dir(root.0.join(format!("{stem}-{i}")))?;
+    }
+    assert_eq!(
+        save::reserve_fixture(&root.0, "watch", 33)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read_dir(&root.0)?.count(), 128);
+    Ok(())
 }
 #[test]
 fn interruption_loss_recovery_and_broken_roof_all_cross_disk() -> anyhow::Result<()> {

@@ -218,7 +218,9 @@ impl Game {
         self.focus = None;
         self.keys.left = false;
         self.cues.push(Cue::Open);
-        self.tip("Under sail    ·    W  Advance    ·    Shift  Brake    ·    M  Chart");
+        // Keep notices free of coaching. While a notice is still visible,
+        // the player may hide the separate, live-controls strip with F2.
+        self.tip("Under sail");
     }
     pub fn fold(&mut self) {
         if !self.log.aboard {
@@ -231,7 +233,7 @@ impl Game {
         self.keys.left = false;
         self.keys.right = false;
         self.cues.push(Cue::Water);
-        self.tip("Skiff folded. Hold Space to swim up.");
+        self.tip("Skiff folded.");
     }
     pub fn answer_marker(&mut self) {
         let Some(i) = self.near_marker() else {

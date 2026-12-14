@@ -12,6 +12,8 @@ mod hinterland;
 mod observatory;
 pub use hinterland::Trail;
 
+#[path = "column_cuts.rs"]
+mod column_cuts;
 pub const SIDE: i32 = 16;
 pub const BASE: i32 = -32;
 pub const TOP: i32 = 96;
@@ -189,6 +191,97 @@ pub struct Column {
     pub base: i32,
     pub ceiling: i32,
 }
+/// A survey tree belongs to the same six-metre lattice as the simulation.
+/// Test the actual root, not the nearest coarse terrain sample, on approach.
+pub(crate) fn grove_site(
+    x: i32,
+    z: i32,
+    realm: Realm,
+    seed: u32,
+    edition: Edition,
+) -> Option<Column> {
+    if (x.abs() <= 10 && z.abs() < 13)
+        || (x - TOWER.x).abs() <= 9 && (z - TOWER.y).abs() <= 10
+        || (x + 15).abs() <= 4 && (z - 7).abs() <= 5
+    {
+        return None;
+    }
+    if edition.southern(seed) && realm == Realm::Sound && Trail::dresses(x, z) {
+        return None;
+    }
+    if matches!(edition, Edition::Districts(_)) && districts::reserved(x, z, realm, seed) {
+        return None;
+    }
+    let c = Trail::surface(x, z, realm, seed, edition);
+    if c.base == TOP || c.h <= WATER + 2 || c.h + 13 >= c.ceiling || c.surface == Path {
+        return None;
+    }
+
+    Some(c)
+}
+pub(crate) fn crown_spec(q: u32, wet: f32, realm: Realm) -> Option<(Kind, i32)> {
+    let v = ((q >> 16) % 1000) as f32 / 1000.;
+    if v < 0.24 + wet * 0.52 {
+        let k = match realm {
+            Realm::Sound => {
+                if wet < 0.34 {
+                    Blossom
+                } else if wet < 0.6 && q % 7 < 3 {
+                    Leaves
+                } else {
+                    Needles
+                }
+            }
+            Realm::Hollow => {
+                if q.is_multiple_of(4) {
+                    Coral
+                } else {
+                    Cap
+                }
+            }
+            Realm::Orchard => {
+                if q % 4 == 1 {
+                    Blossom
+                } else {
+                    Starleaf
+                }
+            }
+        };
+        let h = match k {
+            Needles => 8 + (q % 7) as i32,
+            Cap => 5 + (q % 8) as i32,
+            _ => 5 + (q % 4) as i32,
+        };
+
+        Some((k, h))
+    } else {
+        None
+    }
+}
+pub(crate) fn leaf_sample(
+    center: IVec2,
+    offset: IVec2,
+    height: i32,
+    radius: i32,
+    ink: u32,
+) -> bool {
+    let fuzz = unit(
+        center.x + offset.x,
+        center.y + offset.y,
+        ink ^ height as u32,
+    );
+    (offset.length_squared() as f32) <= (radius as f32 + 0.1 + (fuzz - 0.5) * 1.3).powi(2)
+}
+pub(crate) fn spray_radius(h: i32, j: i32) -> i32 {
+    let ring = (j + 1) % 3;
+    match j {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        _ => 2 + (j >= h / 2) as i32 - (ring == 1) as i32,
+    }
+}
+
 pub fn sample(x: i32, z: i32, realm: Realm, seed: u32) -> Column {
     let s = realm.seed(seed);
     let (xf, zf) = (x as f32, z as f32);
@@ -322,6 +415,7 @@ pub fn sample(x: i32, z: i32, realm: Realm, seed: u32) -> Column {
 pub struct Chunk {
     pub key: Key,
     cells: Box<[Kind]>,
+    cuts: Box<[column_cuts::Cuts; 256]>,
     /// Moving water only. Generated sea cells carry no extra allocation.
     pub(crate) runoff: std::collections::BTreeMap<usize, u8>,
     pub roof: [i16; 256],
@@ -334,6 +428,7 @@ impl Chunk {
         Self {
             key,
             cells: vec![Air; ((TOP - BASE) * SIDE * SIDE) as usize].into_boxed_slice(),
+            cuts: Box::new([column_cuts::Cuts::default(); 256]),
             runoff: Default::default(),
             roof: [BASE as i16; 256],
             eaves: [(BASE - 1) as i16; 256],
@@ -369,17 +464,20 @@ impl Chunk {
         }
     }
     pub fn recalc(&mut self, x: i32, z: i32) {
-        let col = self.column(x, z);
-        let roof = col
-            .iter()
-            .rposition(|k| k.opaque())
-            .map_or(BASE - 1, |i| BASE + i as i32);
-        let eaves = col
-            .iter()
-            .rposition(|k| k.sheds_rain())
-            .map_or(BASE - 1, |i| BASE + i as i32);
-        self.roof[Self::id(x, z)] = roof as i16;
-        self.eaves[Self::id(x, z)] = eaves as i16;
+        let i = Self::id(x, z);
+        (self.cuts[i], self.roof[i], self.eaves[i]) = column_cuts::Cuts::read(self.column(x, z));
+    }
+    #[inline]
+    pub(crate) fn walls(&self, x: i32, z: i32) -> u128 {
+        self.cuts[Self::id(x, z)].wall
+    }
+    #[inline]
+    pub(crate) fn occupied(&self, x: i32, z: i32) -> u128 {
+        self.cuts[Self::id(x, z)].stock
+    }
+    #[inline]
+    pub(crate) fn lights(&self, x: i32, z: i32) -> u128 {
+        self.cuts[Self::id(x, z)].light
     }
     pub fn rebuild_roof(&mut self) {
         for z in 0..SIDE {
@@ -520,8 +618,7 @@ impl Chunk {
                 {
                     continue;
                 }
-                let fuzz = unit(x + dx, z + dz, s ^ y as u32);
-                if ((dx * dx + dz * dz) as f32) <= (r as f32 + 0.1 + (fuzz - 0.5) * 1.3).powi(2) {
+                if leaf_sample(IVec2::new(x, z), IVec2::new(dx, dz), y, r, s) {
                     self.set(x + dx, y, z + dz, leaf);
                 }
             }
@@ -539,12 +636,7 @@ impl Chunk {
         if k == Needles {
             for j in 0..(h - 2) {
                 let ring = (j + 1) % 3;
-                let r = match j {
-                    0 => 0,
-                    1 => 1,
-                    2 => 2,
-                    _ => 2 + (j >= h / 2) as i32 - (ring == 1) as i32,
-                };
+                let r = spray_radius(h, j);
                 self.canopy(x, y + h - j, z, r, k, s);
                 if ring == 0 && j >= 4 {
                     for (a, b) in [(-1, 0), (1, 0), (0, 1), (0, -1)] {
@@ -947,6 +1039,8 @@ impl Chunk {
         Self::for_chart(ck, realm, seed, Edition::Channel)
     }
     pub fn for_chart(ck: Key, realm: Realm, seed: u32, edition: Edition) -> Self {
+        #[cfg(test)]
+        let _produce = crate::render::delivery::Span::new(ck, "generate");
         let mut chunk = Self::new(ck);
         let x0 = ck.x * SIDE;
         let z0 = ck.y * SIDE;
@@ -963,56 +1057,10 @@ impl Chunk {
                 let q = bits(gx, gz, s ^ 147);
                 let x = gx * 6 + (q % 5) as i32;
                 let z = gz * 6 + ((q >> 5) % 5) as i32;
-                if (x.abs() <= 10 && z.abs() < 13)
-                    || (x - TOWER.x).abs() <= 9 && (z - TOWER.y).abs() <= 10
-                    || (x + 15).abs() <= 4 && (z - 7).abs() <= 5
-                {
+                let Some(c) = grove_site(x, z, realm, seed, edition) else {
                     continue;
-                }
-                if edition.southern(seed) && realm == Realm::Sound && Trail::dresses(x, z) {
-                    continue;
-                }
-                if matches!(edition, Edition::Districts(_))
-                    && districts::reserved(x, z, realm, seed)
-                {
-                    continue;
-                }
-                let c = Trail::surface(x, z, realm, seed, edition);
-                if c.base == TOP || c.h <= WATER + 2 || c.h + 13 >= c.ceiling || c.surface == Path {
-                    continue;
-                }
-                let v = ((q >> 16) % 1000) as f32 / 1000.;
-                if v < 0.24 + c.wet * 0.52 {
-                    let k = match realm {
-                        Realm::Sound => {
-                            if c.wet < 0.34 {
-                                Blossom
-                            } else if c.wet < 0.6 && q % 7 < 3 {
-                                Leaves
-                            } else {
-                                Needles
-                            }
-                        }
-                        Realm::Hollow => {
-                            if q.is_multiple_of(4) {
-                                Coral
-                            } else {
-                                Cap
-                            }
-                        }
-                        Realm::Orchard => {
-                            if q % 4 == 1 {
-                                Blossom
-                            } else {
-                                Starleaf
-                            }
-                        }
-                    };
-                    let h = match k {
-                        Needles => 8 + (q % 7) as i32,
-                        Cap => 5 + (q % 8) as i32,
-                        _ => 5 + (q % 4) as i32,
-                    };
+                };
+                if let Some((k, h)) = crown_spec(q, c.wet, realm) {
                     chunk.plant(x, c.h + 1, z, h, k, q);
                 } else if q % 5 < 2 {
                     let k = if q.is_multiple_of(2) {
@@ -1080,4 +1128,79 @@ mod tests {
             }
         }
     }
+}
+
+// Sampling the same tree roots twice must never change an existing save's
+// underlying terrain. The pre-refactor reference covers every generator
+// family, three realms, the launch site, crossing sectors, districts and
+// distant mirrored coordinates. Harness uses FNV-1a, not a save checksum.
+#[cfg(test)]
+#[test]
+fn grove_refactor_preserves_all_earlier_terrain() {
+    let mut keys = Vec::new();
+    for edition in [
+        Edition::Early,
+        Edition::Survey,
+        Edition::Channel,
+        Edition::Meridian(1),
+        Edition::Coast(Some(7)),
+        Edition::Districts(None),
+    ] {
+        for realm in Realm::all() {
+            let mut fingerprint = 0xcbf29ce484222325u64;
+            for seed in [SEED, 3606, 0xc001_feef] {
+                for (x, z) in [
+                    (0, 0),
+                    (-1, -1),
+                    (1, 2),
+                    (-2, 3),
+                    (-3, -8),
+                    (9, 0),
+                    (-9, 0),
+                    (0, 10),
+                    (0, -12),
+                    (7, -14),
+                    (9, -17),
+                    (12, -23),
+                    (17311, -19678),
+                    (-174019, 155105),
+                ] {
+                    let chunk = Chunk::for_chart(IVec2::new(x, z), realm, seed, edition);
+                    let cells = chunk.cells.iter().map(|&kind| kind as u8);
+                    let roofs = chunk
+                        .roof
+                        .into_iter()
+                        .chain(chunk.eaves)
+                        .flat_map(i16::to_le_bytes);
+                    for byte in cells.chain(roofs) {
+                        fingerprint = (fingerprint ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+                    }
+                }
+            }
+            keys.push(fingerprint);
+        }
+    }
+    assert_eq!(
+        keys,
+        [
+            0xe637_2f84_2ec2_9488,
+            0x007e_c106_9679_ad5f,
+            0xe9c1_781a_8211_e3dc,
+            0x8239_5cf5_18dc_92c9,
+            0xf7a9_a947_7a8e_789a,
+            0x4ef3_59bd_0284_059f,
+            0x8239_5cf5_18dc_92c9,
+            0xf7a9_a947_7a8e_789a,
+            0x4ef3_59bd_0284_059f,
+            0x8239_5cf5_18dc_92c9,
+            0xf7a9_a947_7a8e_789a,
+            0x4ef3_59bd_0284_059f,
+            0x5c9c_f5e2_799b_d728,
+            0xf7a9_a947_7a8e_789a,
+            0x4ef3_59bd_0284_059f,
+            0x9faf_c1a0_b8db_77ba,
+            0xa343_f868_89fa_f84c,
+            0xa18f_ba9c_aee5_90a4
+        ]
+    );
 }

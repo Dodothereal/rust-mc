@@ -36,7 +36,11 @@ On a real Intel/AMD Windows test machine:
 # Add -TestAudio only on builds with the Windows audio backend.
 ```
 
-The optional PowerShell harness must be run separately from the ZIP. It checks the OS and binary, extracts into a new temporary directory, scopes saves there and runs `--help`, `--window-smoke` and `--present-smoke` with timeouts. Review the logs for real presented frames versus offscreen fallbacks. Separately test an interactive launch from Explorer, cursor capture, focus loss and regain, inventory transfers, creating and reopening a fresh save, full-screen resize, graphics performance, audio and clean exit. Windows playtest saves ordinarily use `%LOCALAPPDATA%\Cairncurrent`. Never bundle test saves or rely on global PATH modifications.
+A zero process exit is not a presentation result. Earlier probes could exit cleanly with **0/8** real surface frames. This PowerShell harness is separate from the ZIP. It checks the OS and executable, extracts to a fresh directory, scopes saves there and runs `--help`, `--window-smoke` and `--present-smoke` with timeouts. Both graphics probes must emit one complete, consistent eight-frame receipt. The hidden probe may render offscreen and is never counted as proof of presentation. The visible probe must submit all eight frames to the presentation queue with zero offscreen fallbacks. This checks the application's submission path, not what a monitor displayed, frame rate or gameplay.
+
+Use `.\tools\windows-smoke.ps1 -ReceiptSelfTest` to exercise the parser without a game; that does not test Windows graphics. After a real run, keep `windows-smoke.json` and its original stdout/stderr files in one directory. Independently reconcile them with `python3 tools/windows-pair.py presentation PAIR.json DIRECTORY` using the trusted same-build output of `verify` below. This offline cross-check can run on another host and cannot authenticate where the files were captured.
+
+Separately test an interactive launch from Explorer, cursor capture, focus loss and regain, inventory transfers, creating and reopening a fresh save, full-screen resize, graphics performance, audio and clean exit. Windows playtest saves ordinarily use `%LOCALAPPDATA%\Cairncurrent`. Never bundle test saves or rely on global PATH modifications.
 
 Historical note: the unmodified Playtest 14 source has a null non-macOS output device. Its Windows build is intentionally silent. A later Windows audio backend must go through its own tested release, not be substituted into the frozen source archive.
 

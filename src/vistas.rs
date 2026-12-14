@@ -267,11 +267,15 @@ fn sector(chart: Chart, corner: IVec2, into: &mut Vec<Prism>) {
                 [p.ceiling; 4],
             ));
         }
-        if let Some(humidity) = p.grove {
-            trees(chart, into, tor, stride, p.top, humidity);
+        if p.grove.is_some() || in_shoulder(tor, stride) {
+            trees(chart, into, tor, stride, p.top, p.grove.unwrap_or_default());
         }
     }
 }
+fn in_shoulder(cell: IVec2, stride: i32) -> bool {
+    stride == 2 || (stride == 4 && cell.length_squared() < 320 * 320)
+}
+
 fn trees(chart: Chart, into: &mut Vec<Prism>, corner: IVec2, stride: i32, y: i32, wet: f32) {
     let lo = chart.anchor + corner;
     let hi = lo + IVec2::splat(stride - 1);
@@ -284,26 +288,22 @@ fn trees(chart: Chart, into: &mut Vec<Prism>, corner: IVec2, stride: i32, y: i32
         for u in start.x..=end.x {
             let q = bits(u, v, s);
             let p = IVec2::new(u * 6 + (q % 5) as i32, v * 6 + ((q >> 5) % 5) as i32);
-            if p.cmplt(lo).any()
-                || p.cmpgt(hi).any()
-                || ((q >> 16) % 1000) as f32 >= 240. + wet * 520.
-            {
+            if p.cmplt(lo).any() || p.cmpgt(hi).any() {
                 continue;
             }
-            use Kind::{Birch, Blossom, Cap, Cedar, Coral, Leaves, Needles, Starleaf};
-            let kind = match chart.realm {
-                Realm::Sound if wet < 0.34 => Blossom,
-                Realm::Sound if wet < 0.6 && q % 7 < 3 => Leaves,
-                Realm::Sound => Needles,
-                Realm::Orchard if q % 4 == 1 => Blossom,
-                Realm::Orchard => Starleaf,
-                Realm::Hollow if q.is_multiple_of(4) => Coral,
-                Realm::Hollow => Cap,
+            use Kind::{Birch, Blossom, Cap, Cedar, Coral, Needles, Starleaf};
+            let near = in_shoulder(corner, stride);
+            let floor = y;
+            let (y, wet) = if near {
+                let Some(c) = grove_site(p.x, p.y, chart.realm, chart.seed, chart.edition) else {
+                    continue;
+                };
+                (c.h + 1, c.wet)
+            } else {
+                (y, wet)
             };
-            let h = match kind {
-                Needles => 8 + (q % 7) as i32,
-                Cap => 5 + (q % 8) as i32,
-                _ => 5 + (q % 4) as i32,
+            let Some((kind, h)) = crown_spec(q, wet, chart.realm) else {
+                continue;
             };
             let root = p - chart.anchor;
             // The six-metre grove candidate, not the current survey anchor,
@@ -329,7 +329,69 @@ fn trees(chart: Chart, into: &mut Vec<Prism>, corner: IVec2, stride: i32, y: i32
                 into.push(piece);
             };
             let zero = IVec2::ZERO;
-            if stride <= 4 {
+            if near {
+                // Both levels now share root, species, height and exact
+                // terminal leaf samples. Keep one or two compact volumes
+                // per lobe, not a hollow cube or a second detailed mesh.
+                let at = floor.min(y);
+                let axis = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
+                if kind == Needles {
+                    add(zero, 0, at, y + 3, Cedar, 0);
+                    add(zero, 1, y + 3, y + h, kind, LEAF);
+                    for d in axis {
+                        let mut shoulder = y + 3;
+                        let mut lower = y + h;
+                        let mut upper = y;
+                        for j in 2..h - 2 {
+                            let radius = spray_radius(h, j);
+                            let level = y + h - j;
+                            if shoulder == y + 3
+                                && radius >= 2
+                                && leaf_sample(p, d * 2, level, radius, q)
+                            {
+                                shoulder = level + 1;
+                            }
+                            if radius == 3 && leaf_sample(p, d * 3, level, radius, q) {
+                                lower = lower.min(level);
+                                upper = upper.max(level + 1);
+                            }
+                        }
+                        if shoulder > y + 3 {
+                            add(d, 1, y + 3, shoulder, kind, LEAF);
+                        }
+                        if upper > lower {
+                            add(d * 2, 1, lower, upper, kind, LEAF);
+                        }
+                    }
+                    add(zero, 0, y + h, y + h + 2, kind, LEAF);
+                } else if kind == Cap {
+                    add(zero, 0, at, y + h, Kind::Stalk, 0);
+                    add(zero, 2, y + h, y + h + 1, kind, LEAF);
+                    for d in axis {
+                        if leaf_sample(p, d * 3, y + h, 3, q) {
+                            add(d * 2, 1, y + h, y + h + 1, kind, LEAF);
+                        }
+                    }
+                    add(zero, 1, y + h + 1, y + h + 2, kind, LEAF);
+                } else {
+                    let trunk = match kind {
+                        Coral => Kind::Stalk,
+                        Blossom | Starleaf => Birch,
+                        _ => Cedar,
+                    };
+                    add(zero, 0, at, y + h, trunk, 0);
+                    add(zero, 2, y + h - 1, y + h + 1, kind, LEAF);
+                    for (i, d) in axis.into_iter().enumerate() {
+                        let b = y + h - 2 + ((q >> (3 * i)) % 3) as i32;
+                        let edge = leaf_sample(p + d * 2, d * 2, b, 2, q);
+                        add(d * 2, 1, b, b + 2, kind, LEAF);
+                        if edge {
+                            add(d * 4, 0, b, b + 1, kind, LEAF);
+                        }
+                    }
+                    add(zero, 1, y + h + 1, y + h + 2, kind, LEAF);
+                }
+            } else if stride <= 4 {
                 if kind == Needles {
                     let waist = y + h - (h / 2);
                     add(zero, 0, y, y + 3, Cedar, 0);
@@ -345,15 +407,7 @@ fn trees(chart: Chart, into: &mut Vec<Prism>, corner: IVec2, stride: i32, y: i32
                     };
                     add(zero, 0, y, y + h - 2, trunk, 0);
                     add(zero, 2, y + h - 2, y + h + 1, kind, LEAF);
-                    if stride == 2 || corner.length_squared() < 320 * 320 {
-                        for i in 0..4 {
-                            let b = y + h - 2 + ((q >> (3 * i)) % 3) as i32;
-                            let branch = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y][i];
-                            add(branch * 3, 1, b, b + 2, kind, LEAF);
-                        }
-                    } else {
-                        add(zero, 3, y + h - 2, y + h, kind, LEAF);
-                    }
+                    add(zero, 3, y + h - 2, y + h, kind, LEAF);
                     add(zero, 1, y + h + 1, y + h + 2, kind, LEAF);
                 }
             } else {
@@ -419,6 +473,8 @@ impl Print {
         Self::resurvey(chart, None)
     }
     fn resurvey(chart: Chart, installed: Option<&Self>) -> Self {
+        #[cfg(test)]
+        let _survey = super::delivery::Span::new(chart.anchor, "survey-worker");
         let previous = installed.filter(|p| p.chart.carries(&chart));
         let shift = previous.map_or(IVec2::ZERO, |p| chart.anchor - p.chart.anchor);
         let side = BANDS * 2;
@@ -487,6 +543,8 @@ struct Installed {
 }
 impl Installed {
     fn bind(device: &Device, print: Print) -> Self {
+        #[cfg(test)]
+        let _survey = super::delivery::Span::new(print.chart.anchor, "survey-bind");
         let data = device.create_buffer_init(&util::BufferInitDescriptor {
             label: Some("outer chart · relief"),
             contents: bytemuck::cast_slice(&print.columns),
@@ -553,9 +611,15 @@ impl Vista {
                 (settle || self.installed.is_none()) && rayon::current_thread_index().is_none()
             });
             let print = opening
-                .and_then(|rx| rx.recv().ok())
+                .and_then(|rx| {
+                    #[cfg(test)]
+                    let _wait = super::delivery::Span::new(next.anchor, "survey-wait");
+                    rx.recv().ok()
+                })
                 .filter(|p| legal(&p.chart))
                 .unwrap_or_else(|| {
+                    #[cfg(test)]
+                    let _urgent = super::delivery::Span::new(next.anchor, "survey-inline");
                     Print::resurvey(next, self.installed.as_ref().map(|s| s.print.as_ref()))
                 });
             self.installed = Some(Installed::bind(device, print));
@@ -742,6 +806,102 @@ mod tests {
         }
         assert_eq!(species.len(), 6);
     }
+
+    #[test]
+    fn shoulder_follows_the_real_terminals_on_both_sides_of_the_stride_cut() {
+        use Kind::{Cap, Needles};
+        let mut species = std::collections::BTreeSet::new();
+        let mut rooted = 0;
+        let mut absent = 0;
+        let mut over_edge = 0;
+        let mut branch_lengths = std::collections::BTreeSet::new();
+        for realm in Realm::all() {
+            let chart = Chart {
+                realm,
+                edition: Edition::Districts(None),
+                ..home()
+            };
+            let mut cells = Vec::new();
+            for a in -25..=24 {
+                for b in -25..=24 {
+                    let coarse = ivec2(a, b) * 4;
+                    // Identical 4×4 area with an arbitrary much lower turf
+                    // sample. Only the foot of the stem follows that floor.
+                    let mut wide = Vec::new();
+                    trees(chart, &mut wide, coarse, 4, 0, 0.);
+                    let mut fine = Vec::new();
+                    for d in [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE] {
+                        trees(chart, &mut fine, coarse + d * 2, 2, 0, 1.);
+                    }
+                    let bag = |pieces: &[Prism]| {
+                        let mut out: Vec<[u8; 16]> =
+                            pieces.iter().copied().map(bytemuck::cast).collect();
+                        out.sort_unstable();
+                        out
+                    };
+                    assert_eq!(bag(&wide), bag(&fine));
+                    let q = bits(a, b, realm.seed(SEED) ^ 147);
+                    let p = ivec2(a * 6 + (q % 5) as i32, b * 6 + ((q >> 5) % 5) as i32);
+                    // Any two roots are at least two cells apart in one
+                    // axis, so a 2×2 square rooted here contains at most one.
+                    cells.clear();
+                    trees(chart, &mut cells, p, 2, 0, 1.);
+                    let spec = grove_site(p.x, p.y, realm, SEED, chart.edition)
+                        .and_then(|c| crown_spec(q, c.wet, realm).map(|(k, h)| (k, h, c.h + 1)));
+                    let Some((kind, h, y)) = spec else {
+                        assert!(cells.is_empty());
+                        absent += 1;
+                        continue;
+                    };
+                    let pos = |e: &Prism| ivec2(e.local[0] as i32, e.local[1] as i32);
+                    assert_eq!(pos(&cells[0]), p);
+                    assert!(cells.len() <= 11);
+                    assert!(cells.iter().all(|e| e.local[2] < e.local[3]));
+                    assert_eq!(
+                        cells.iter().map(|e| e.local[3]).max(),
+                        Some((y + h + 2) as i16)
+                    );
+                    assert_eq!(cells[0].local[2], 0);
+                    species.insert(kind as u8);
+                    rooted += 1;
+                    for (i, d) in [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let reach = if matches!(kind, Needles | Cap) { 3 } else { 4 };
+                        let tip = p + d * reach;
+                        let expected = match kind {
+                            Needles => (2..h - 2).any(|j| {
+                                spray_radius(h, j) == 3 && leaf_sample(p, d * 3, y + h - j, 3, q)
+                            }),
+                            Cap => leaf_sample(p, d * 3, y + h, 3, q),
+                            _ => leaf_sample(
+                                p + d * 2,
+                                d * 2,
+                                y + h - 2 + ((q >> (3 * i)) % 3) as i32,
+                                2,
+                                q,
+                            ),
+                        };
+                        let actual = cells.iter().filter(|e| e.dye[3] & CLASS == LEAF).any(|e| {
+                            let delta = tip - pos(e);
+                            delta.min_element() >= 0
+                                && delta.max_element() < i32::from(e.dye[3] & 31)
+                        });
+                        assert_eq!(expected, actual);
+                        if expected && key(tip.x, tip.y) != key(p.x, p.y) {
+                            over_edge += 1
+                        }
+                        branch_lengths.insert((kind as u8, actual));
+                    }
+                }
+            }
+        }
+        assert_eq!(species.len(), 6);
+        assert_eq!(branch_lengths.len(), 12);
+        assert!(rooted > 400 && absent > 400 && over_edge > 100);
+    }
+
     fn identical(a: &Print, b: &Print) {
         assert_eq!(a.chart, b.chart);
         assert_eq!(a.cuts, b.cuts);

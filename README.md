@@ -6,7 +6,7 @@ A voxel survival game set on three shores of the same tide. Sail the Sound, rais
 
 **Follow the lamps east.** There's a working mill beyond the ridge. Take a piece of the parquet up, put it in storage, close the pack, then aim at the next board and press **U**. The salvage jumps back into your hand. Mend the floor, leave it open to the sea, or carry the timber home. The shore remembers.
 
-[Playtest 17 source ZIP](Rust-MC-v0.1.0-playtest.17-source.zip) · [First workbench](#one-log-four-timber) · [Field guide](docs/FIELD_GUIDE.md) · [Build and test](docs/BUILD.md)
+**Playtest 20 · source only** · [First workbench](#one-log-four-timber) · [Field guide](docs/FIELD_GUIDE.md) · [Build and test](docs/BUILD.md)
 
 ## Two ways in
 
@@ -18,11 +18,19 @@ A voxel survival game set on three shores of the same tide. Sail the Sound, rais
 | --- | --- |
 | ![Lanterns marking the east road](images/lantern-cut.png) | ![Homeward passage on a skiff](images/skiff.png) |
 
+## Carry the light
+
+| Between the branches | Below the shore |
+| --- | --- |
+| ![Shafts through the blossom grove on a Workshop walk](images/canopy.png) | ![Carried lantern revealing a natural stone corridor](images/grotto.png) |
+
+Head below ground with the sun lantern. Switching to another item lets the light fade from the rock around you. On the way out, look for the separate rings at the ends of cut logs and the copper seams in the slate.
+
 ## Above the baths
 
 ![Flight over the cedar terraces and the Prism Baths](images/ridge.png)
 
-In Workshop, press **V** if you’re not already flying, then hold **Space** to rise above the pier. Head north over the ridge. This view uses ten chunks of detailed terrain and a simplified 100-chunk outer survey.
+In Workshop, press **V** if you’re not already flying and hold **Space** to rise above the pier. Fly north over the ridge. The tall cedars keep their uneven shoulders as you climb, and smaller trees come into view between them. This flight uses ten chunks of detailed terrain and a simplified 100-chunk outer survey.
 
 ## One log, four timber
 
@@ -57,11 +65,11 @@ In Workshop, press **V** if you’re not already flying, then hold **Space** to 
 | Tab · arrows · Enter · Space | Change groups · move · primary · secondary |
 | Click outside | Drop the carried stack into the world. Right click drops just one. |
 
-## Downloads and platform status
+## Platform status
 
-Playtest 17 is available here as source. There are no public macOS or Windows executable downloads yet. Use [Build from source](#build-from-source), or check [Releases](../../releases) for future paired downloads.
+Paired macOS (Apple silicon) and Windows x64 downloads are pending. [Build from source](#build-from-source) to try Playtest 20. The Windows build was cross-compiled; native Windows launch, graphics, audio and gameplay remain unverified.
 
-**Coming from Playtest 16?** Both versions open the same **Cairncurrent** worlds. Quit both games and back up the data folder before switching. For older playtests only, copy one voyage into an empty shelf: drop a supported JSON on the title screen and press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
+**Playtests 16–20 share the same Cairncurrent worlds (save format 16).** Quit the game and back up the data folder before switching. For older playtests only, copy one voyage into an empty shelf: drop a supported JSON on the title screen and press **I** to confirm. [Save locations, migration and rollback](docs/SAVES.md).
 
 ## Build from source
 

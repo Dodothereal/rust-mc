@@ -48,6 +48,12 @@ Aim at a placeable block, release both mouse buttons, then tap **U** or the midd
 
 **Shift + U** pulls matching stock from the bag to fill the active stack. Neither action takes goods from a coffer, Purl, a recipe or the extra hand. Neither interrupts mining, a placement, a reel measurement or a skiff voyage. In Workshop, a missing article can be drawn from the library if it will fit without destroying another stack.
 
+## Sail with fewer instructions
+
+At a spindle, make a skiff from four timber, two sailcloth and a copper strip. Select it in the belt, swim into open water and right-click to launch. While sailing, use **W / S** for forward and reverse, **A / D** to turn and **Shift** to brake. **Space** reefs or raises the sail. Switch between deck and chase with **V**. Open the chart with **M** and right-click a square to clear a pin. Right-click back in the world to fold the skiff.
+
+**F2** switches the control reminders on and off. The setting also appears under **Controls and suggestions**. With reminders off you can still read your sail, speed, course, compass and the next light. Use **H** when you want the whole HUD out of the way.
+
 ## Take Purl across the water
 
 1. With empty hands, right-click a ripe red bush. Select a roseberry. Look for an orange leaf skipper with a green shell, black ears and a pale tail.

@@ -1,19 +1,18 @@
-# Rust MC · Playtest 17
+# Rust MC · Playtest 20
 
-## Across the canopy
+## More water in view
 
-Walk the tree line behind the Prism Baths. The far cedars used to turn blue-green as the detailed forest gave way to a simplified survey. Their crowded crowns now carry the painted leaf plates and local tint from the forest floor. You can still spot the transition in the shape of the branches. Try flying in Workshop for a better view: press **V** if you’re not already flying, rise with **Space** and fly north from the pier.
+Launch a skiff with **Controls and suggestions** off. The sail, speed and course stay in the corner, but the three lines of steering instructions no longer cover the water. The compass and the prompt at a reachable light still work. Tap **F2** while moving to bring the controls back. Tap it again to tuck them away.
 
-## Changes
+The launch and folding notices stay short, even when you change the setting mid-message. The optional reminders at the channel and the Cloud Orchard crossing now follow the same switch. **H** still hides the whole HUD.
 
-- A paused pack, open coffer or pause menu no longer needs a new 3D render for every mouse movement. The pointer, gear preview, contrast pass and interface still update. A moved camera, changed lighting, new mesh, wind, rain, actor or held-item pose invalidates the old surface. Active play always draws a new frame.
-- Light passes through water without a separate full-resolution texture copy interrupting the drawing sequence. The same source texels still feed the water and transparent geometry at the same resolution. Simplified scenery extends to the same 100-chunk radius; 6–18 chunks remain available for local detail.
-- Hover over either timber in the stone pick pattern at a workbench. Its label clears the crafting arrow and the entire result, including at a 640 × 380 drawable. The personal crafting wells get the same protection.
-- This is a rendering and interface update. It does not change player movement, crafting costs, sand and water rules, the courier’s dry-footing checks or the save format.
+[Try the route](docs/FIELD_GUIDE.md) · [Replay the first two lights](docs/BUILD.md)
 
 ## Existing worlds
 
-**Playtest 16 and 17 open the same charts.** Close both games and back up your **Cairncurrent** folder before switching. Do not copy version 16 into the importer or leave both versions running. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
+**Playtests 16 through 20 open the same charts.** Close the game and back up your **Cairncurrent** folder before switching. Only run one version at a time. There’s no import step for those versions. For older files, [copy one supported voyage](docs/SAVES.md) from its original folder.
+
+On old charts a floating-point clock could stop advancing after many hours of play. Starting in Playtest 19, periodic saving counts active simulation steps instead. **F5** and normal exit still save. If you switch back to Playtest 18 or earlier, use **F5** and quit normally rather than relying on its automatic timer.
 
 ## What the two packages mean
 

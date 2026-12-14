@@ -16,8 +16,11 @@ pub const LIGHT_HALO: i32 = 8;
 // At startup we stage a thin strip of *data* ahead of the visible mesh
 // queue. This gives lighting and exposed faces a stable set of neighbours
 // before baking, instead of repeatedly rebuilding a patch on every arrival.
-const DATA_IN_FLIGHT: usize = 16;
-const ARRIVALS: usize = 10;
+// One straight radius-ten seam usually requests 21 fresh cells. Let the
+// three workers finish that band without an intervening render; selection,
+// eviction, the interactive core and urgent edits remain unchanged.
+const DATA_IN_FLIGHT: usize = 32;
+const ARRIVALS: usize = 32;
 const STAGED: usize = 160;
 pub type Journal = BTreeMap<[i32; 3], Kind>;
 #[path = "swash.rs"]
@@ -188,6 +191,8 @@ impl World {
         {
             return;
         }
+        #[cfg(test)]
+        crate::render::delivery::tag(k, "accepted");
         let mut modified = false;
         let lo = [k.x * SIDE, i32::MIN, i32::MIN];
         let hi = [(k.x + 1) * SIDE, i32::MIN, i32::MIN];
@@ -239,6 +244,10 @@ impl World {
             }
         });
     }
+    #[cfg(test)]
+    pub(crate) fn delivery_backlog(&self) -> (usize, usize) {
+        (self.pending.len(), self.loading.len())
+    }
     pub fn stream(&mut self, p: Vec3) {
         let center = key_at(p.floor().as_ivec3());
         if center != self.center {
@@ -260,6 +269,8 @@ impl World {
             }
             let (send, realm, seed, edition) =
                 (self.tx.clone(), self.realm, self.seed, self.edition);
+            #[cfg(test)]
+            crate::render::delivery::tag(k, "requested");
             rayon::spawn(move || {
                 let _ = send.send(Chunk::for_chart(k, realm, seed, edition));
             });
@@ -296,9 +307,17 @@ impl World {
         });
         self.commit_draw(order, 37)
     }
+    #[cfg(test)]
     pub(crate) fn take_stable(&mut self, limit: usize) -> Vec<Key> {
+        self.take_front(limit, |_| false)
+    }
+    pub(crate) fn take_front(
+        &mut self,
+        limit: usize,
+        covered: impl Fn(Key) -> bool + Copy,
+    ) -> Vec<Key> {
         let active = !self.pending.is_empty() || !self.loading.is_empty();
-        self.take_in_order(limit, active)
+        self.take_in_order(limit, active, covered)
     }
     fn settled(&self, k: Key) -> bool {
         let d = k - self.center;
@@ -317,9 +336,14 @@ impl World {
         true
     }
     pub fn take_dirty(&mut self, limit: usize) -> Vec<Key> {
-        self.take_in_order(limit, false)
+        self.take_in_order(limit, false, |_| false)
     }
-    fn take_in_order(&mut self, limit: usize, stable: bool) -> Vec<Key> {
+    fn take_in_order(
+        &mut self,
+        limit: usize,
+        stable: bool,
+        covered: impl Fn(Key) -> bool + Copy,
+    ) -> Vec<Key> {
         if self.dirty.is_empty() || (limit == 0 && self.urgent.is_empty()) {
             return vec![];
         }
@@ -332,12 +356,17 @@ impl World {
         // A very fast turn or a large-radius resize can make *every*
         // waiting patch a frontier. Never deadlock generation against baking.
         if stable && order.is_empty() && self.dirty.len() >= STAGED {
-            return self.take_in_order(limit, false);
+            return self.take_in_order(limit, false, covered);
         }
-        order.sort_by_key(|k| {
+        // A newly exposed patch has no usable detailed version yet. Put it
+        // ahead of a far neighbour's second bake, but never ahead of local
+        // shadow repairs or interaction. Capture occupancy once per key.
+        order.sort_by_cached_key(|k| {
+            let d2 = k.as_i64vec2().distance_squared(self.center.as_i64vec2());
             (
                 !self.urgent.contains(k),
-                k.as_i64vec2().distance_squared(self.center.as_i64vec2()),
+                d2 >= 30 && covered(*k),
+                d2,
                 k.y,
                 k.x,
             )
@@ -686,6 +715,23 @@ mod tests {
         assert!(!w.edit(IVec3::new(4, 17, -7), Air));
     }
 
+    #[test]
+    fn newly_visible_patch_beats_a_far_repair_but_local_edits_still_come_first() {
+        let mut w = World::new(SEED, Realm::Sound, IVec2::ZERO, 8, Default::default());
+        w.fill(8);
+        w.take_dirty(usize::MAX);
+        let repair = IVec2::new(6, 0);
+        let fresh = IVec2::new(8, 0);
+        let near = IVec2::new(5, 0);
+        let resident = |k| k != fresh;
+        w.dirty.extend([repair, fresh, near]);
+        assert_eq!(w.take_front(1, resident), vec![near]);
+        assert_eq!(w.take_front(1, resident), vec![fresh]);
+        assert_eq!(w.take_front(1, resident), vec![repair]);
+        w.dirty.extend([repair, fresh, near]);
+        w.urgent.insert(repair);
+        assert_eq!(w.take_front(1, resident), vec![repair]);
+    }
     #[test]
     fn frontier_waits_for_neighbours_but_never_for_the_player() {
         let mut w = World::new(SEED, Realm::Sound, IVec2::ZERO, 10, Default::default());

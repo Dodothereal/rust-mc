@@ -1,13 +1,81 @@
 # Execute ONLY on a real Windows x64 test machine. This is intentionally not
 # shipped inside the game ZIP. The operator must supply a trusted receipt hash.
 # .\windows-smoke.ps1 -Zip .\Rust-MC-...-Windows-x64.zip -SHA256 <exact hash>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Launch')]
 param(
-    [Parameter(Mandatory=$true)] [string] $Zip,
-    [Parameter(Mandatory=$true)] [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $SHA256,
-    [switch] $TestAudio
+    [Parameter(Mandatory=$true,ParameterSetName='Launch')] [string] $Zip,
+    [Parameter(Mandatory=$true,ParameterSetName='Launch')] [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $SHA256,
+    [Parameter(ParameterSetName='Launch')] [switch] $TestAudio,
+    [Parameter(Mandatory=$true,ParameterSetName='Parser')] [switch] $ReceiptSelfTest
 )
 $ErrorActionPreference = 'Stop'
+
+# A clean exit alone means only the input walk finished. Some backends never
+# acquire a surface, so the app may instead have rendered all eight offscreen.
+function Read-SurfaceResult {
+    param(
+        [ValidateSet('--window-smoke','--present-smoke')] [string] $Probe,
+        [AllowEmptyString()] [string] $Log
+    )
+    $candidate = @($Log -split '\r?\n' | Where-Object { $_ -match 'Native window check' })
+    $pattern = '^Native window check: ([0-8])/8 presented; ([0-8]) offscreen fallback\. No user save or pointer capture\.$'
+    if ($candidate.Count -ne 1) {
+        throw "Expected exactly one complete surface receipt from $Probe"
+    }
+    $status = [regex]::Match($candidate[0], $pattern)
+    if (-not $status.Success) { throw "Malformed window result from $Probe" }
+    $submitted = [int] $status.Groups[1].Value
+    $fallback = [int] $status.Groups[2].Value
+    if ($submitted + $fallback -ne 8) {
+        throw "Inconsistent surface totals from $Probe"
+    }
+    $visible = $Probe -ceq '--present-smoke'
+    if ($visible -and $submitted -ne 8) {
+        throw "Only $submitted/8 presented; $fallback offscreen fallback. Presentation not verified."
+    }
+    [PSCustomObject]@{
+        requested_visible = $visible
+        presented = $submitted
+        offscreen = $fallback
+        coverage = $(if ($visible) { 'presentation queue' } else { 'hidden render only' })
+    }
+}
+
+if ($ReceiptSelfTest) {
+    # Exercise the same decision as the launcher without executing a binary.
+    $message = 'Native window check: {0}/8 presented; {1} offscreen fallback. No user save or pointer capture.'
+    $good = $message -f 8,0
+    $cases = 0
+    foreach ($probe in @('--window-smoke','--present-smoke')) {
+        $visible = $probe -ceq '--present-smoke'
+        foreach ($n in 0..8) {
+            $log = @('Renderer initialized', ($message -f $n,(8-$n)), 'Completed') -join [Environment]::NewLine
+            $actual = $null
+            try { $actual = Read-SurfaceResult -Probe $probe -Log $log } catch {
+                if (-not $visible -or $n -eq 8) { throw }
+            }
+            if ($visible -and $n -ne 8) {
+                if ($null -ne $actual) { throw "Accepted incomplete presentation: $n" }
+            } elseif ($null -eq $actual -or $actual.presented -ne $n -or
+                $actual.offscreen -ne (8-$n) -or $actual.requested_visible -ne $visible) {
+                throw "Wrong receipt for $probe at $n"
+            }
+            $cases++
+        }
+        foreach ($bad in @('', 'Renderer initialized', ($message -f 7,0), ($message -f 8,1),
+                 ($message -f 9,0), ($message -f -1,9), ('prefix' + $good), ($good + ' extra'),
+                 ($good -replace '/8','/7'), ($good + [Environment]::NewLine + $good),
+                 ($good + [Environment]::NewLine + 'Native window check: missing'))) {
+            $rejected = $false
+            try { $null = Read-SurfaceResult -Probe $probe -Log $bad } catch { $rejected = $true }
+            if (-not $rejected) { throw "Malformed receipt accepted for $probe" }
+            $cases++
+        }
+    }
+    Write-Output "$cases parser checks passed. No game or display tested."
+    return
+}
+
 if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess -or
     $env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or
     [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64') {
@@ -50,8 +118,22 @@ try {
             throw "Timed out: $arg (logs in $dir)"
         }
         $p.WaitForExit()
-        $results += [PSCustomObject]@{ test = $arg; exit = $p.ExitCode }
         if ($p.ExitCode -ne 0) { throw "$arg failed: $($p.ExitCode); logs in $dir" }
+        $surface = $null
+        if ($arg -in @('--window-smoke','--present-smoke')) {
+            try {
+                $surface = Read-SurfaceResult -Probe $arg -Log ([IO.File]::ReadAllText($stdout))
+            } catch {
+                throw "$($_.Exception.Message) Logs in $dir"
+            }
+        }
+        $results += [PSCustomObject]@{
+            test = $arg
+            exit = $p.ExitCode
+            surface = $surface
+            stdout_sha256 = (Get-FileHash -LiteralPath $stdout -Algorithm SHA256).Hash
+            stderr_sha256 = (Get-FileHash -LiteralPath $stderr -Algorithm SHA256).Hash
+        }
     }
 } finally { $env:CAIRNCURRENT_PARENT = $prior }
 [PSCustomObject]@{
@@ -60,6 +142,6 @@ try {
     zip_sha256 = $SHA256
     exe_sha256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
     checks = $results
-    scope = 'Windows startup / window probes; not manual gameplay or audited audio fidelity.'
+    scope = 'Windows startup and presentation queue; not a monitor check, FPS or audio fidelity.'
 } | ConvertTo-Json -Depth 4 | Tee-Object -FilePath (Join-Path $dir 'windows-smoke.json')
 Write-Host "Evidence left in $dir"

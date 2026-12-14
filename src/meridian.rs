@@ -61,6 +61,42 @@ pub fn cycles(region: Vec3) -> ([f32; 4], [f32; 4], [f32; 4]) {
     )
 }
 
+/// Keep animation time separate from wave timing. For very long charts
+/// fold only the two wind terms, in f64, before they can quantize the
+/// spatial gradient used by conservative backface rejection. Normal
+/// voyages use the same path and same operation order as before.
+pub fn breeze(wind: &mut [f32; 4], age: f32) -> f32 {
+    if age.abs() <= 32768. {
+        return age;
+    }
+    for (p, speed) in wind[..2].iter_mut().zip([1.7_f64, 2.52_f64]) {
+        let a = f64::from(age) * speed + f64::from(*p);
+        *p = a.rem_euclid(std::f64::consts::TAU) as f32;
+    }
+    0.
+}
+#[test]
+fn old_wind_stays_bounded_without_editing_water() {
+    for pos in [Vec3::ZERO, Vec3::new(1999701., 30., -1999533.)] {
+        let (p, _, _) = cycles(origin(pos));
+        for age in [0., 315., 32768., 32768.008, 262144., 1e6] {
+            let mut out = p;
+            let tick = breeze(&mut out, age);
+            if age <= 32768. {
+                assert_eq!((out, tick), (p, age));
+            } else {
+                assert_eq!(tick, 0.);
+                for (i, speed) in [1.7_f64, 2.52_f64].into_iter().enumerate() {
+                    assert!(out[i].abs() <= std::f32::consts::TAU);
+                    let exact = f64::from(age) * speed + f64::from(p[i]);
+                    assert!((exact.sin() - f64::from(out[i]).sin()).abs() < 1e-6);
+                }
+                assert_eq!(out[2..], p[2..]);
+            }
+        }
+    }
+}
+
 pub fn valid_tail(point: Vec3, tail: Vec3) -> bool {
     valid_position(point)
         && tail.is_finite()
